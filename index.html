@@ -18,9 +18,13 @@ h1{font-size:20px}h2{font-size:15px;margin:0 0 8px}
 </head>
 <body>
 <h1>محلل العملات الرقمية</h1>
-<select id="sym"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option></select>
+<select id="sym"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option><option>ADAUSDT</option><option>DOGEUSDT</option><option>AVAXUSDT</option><option>LINKUSDT</option><option>DOTUSDT</option><option>LTCUSDT</option><option>BCHUSDT</option><option>UNIUSDT</option><option>NEARUSDT</option><option>APTUSDT</option><option>SUIUSDT</option><option>ARBUSDT</option><option>OPUSDT</option></select>
 <select id="tf"><option value="5m">5 دقائق</option><option value="15m">15 دقيقة</option><option value="30m">30 دقيقة</option><option value="1h">ساعة</option><option value="4h" selected>4 ساعات</option><option value="1d">يوم</option></select>
 <button id="go">حلّل</button>
+<div class="card"><h2>أفضل الفرص الآن (15 و30 دقيقة)</h2><button id="bestBtn">ابحث في القائمة كاملة</button>
+<div><label><input type="checkbox" id="auto"> أعد البحث كل 15 دقيقة</label></div><div><label><input type="checkbox" id="tune" checked> الضبط الذاتي</label></div><div id="best" class="mute">أول بحث قد يستغرق عدة دقائق.</div></div>
+<div class="card"><h2>ماسح الفرص (على الإطار المختار)</h2><button id="scanMain">العملات الكبيرة</button> <button id="scanSmall">قيمة سوقية 20–50 مليون</button><div id="scan" class="mute">يعرض فقط ما يجتاز شروط الاختبار.</div></div>
+<div class="card"><h2>سجل الإشارات</h2><div id="log" class="mute">لا توجد إشارات بعد.</div></div>
 <div id="out" class="card">جارٍ التحميل...</div>
 <p class="mute">أداة تعليمية. الإشارات احتمالية وليست نصيحة مالية، وقد تخسر رأس مالك.</p>
 <script id="logic">
@@ -60,7 +64,7 @@ function cycle(days,now,h=90){const D=864e5,last=HALVINGS[HALVINGS.length-1],off
 for(const hv of HALVINGS.slice(0,-1)){const t=hv+off*D,i=days.findIndex(x=>x.t>=t);if(i<0||days[i].t-t>2*D||i+h>=days.length)continue;out.push({year:new Date(hv).getUTCFullYear(),date:days[i].t,ret:(days[i+h].c/days[i].c-1)*100})}
 return{off,out}}
 // صفقة بوقف 1.5×ATR وهدف 3×ATR وخروج زمني؛ إن لُمس الاثنان في شمعة واحدة نفترض الوقف
-function trade(k,d,i,dir,h=6,fee=0.002){const e=d.c[i],stop=e-dir*1.5*d.atr[i],tp=e+dir*3*d.atr[i];let x=d.c[i+h];
+function trade(k,d,i,dir,h=6,fee=0.002,sm=1.5,tm=3){const e=d.c[i],stop=e-dir*sm*d.atr[i],tp=e+dir*tm*d.atr[i];let x=d.c[i+h];
 for(let j=i+1;j<=i+h;j++){const b=k[j];if(dir>0?b.l<=stop:b.h>=stop){x=dir>0?Math.min(stop,b.o):Math.max(stop,b.o);break}if(dir>0?b.h>=tp:b.l<=tp){x=tp;break}}
 return dir*(x/e-1)-fee}
 // كتل من 4 ساعات بتوقيت الإمارات: أول 70% للاختيار وآخر 30% للتأكيد
@@ -76,27 +80,32 @@ const dp=tr?p/tr:0,dm=tr?m/tr:0;a+=((dp+dm?100*Math.abs(dp-dm)/(dp+dm):0)-a)/w;r
 function vwap(k){let day=-1,pv=0,v=0;return k.map(x=>{const t=Math.floor(x.t/864e5);if(t!==day){day=t;pv=0;v=0}pv+=(x.h+x.l+x.c)/3*x.v;v+=x.v;return v?pv/v:x.c})}
 function band(c,i){const w=c.slice(i-19,i+1),m=w.reduce((s,v)=>s+v,0)/20,sd=Math.sqrt(w.reduce((s,v)=>s+(v-m)**2,0)/20);return{up:m+2*sd,lo:m-2*sd}}
 const STRATS=[
-{name:"ارتداد مع الترند (EMA + VWAP + ADX)",f(k,d,i){const x=k[i];if(d.adx[i]<20)return 0;
+{name:"ارتداد مع الترند (EMA + VWAP + ADX)",f(k,d,i,P){const x=k[i];if(d.adx[i]<P.adx)return 0;
 if(d.e20[i]>d.e50[i]&&x.c>d.vw[i]&&x.l<=d.e20[i]&&x.c>d.e20[i]&&x.c>x.o)return 1;
 if(d.e20[i]<d.e50[i]&&x.c<d.vw[i]&&x.h>=d.e20[i]&&x.c<d.e20[i]&&x.c<x.o)return-1;return 0}},
-{name:"اختراق بحجم تداول (20 شمعة)",f(k,d,i){const w=k.slice(i-20,i),avg=w.reduce((s,x)=>s+x.v,0)/20;if(k[i].v<1.5*avg||d.adx[i]<=d.adx[i-3])return 0;
+{name:"اختراق بحجم تداول (20 شمعة)",f(k,d,i,P){const w=k.slice(i-20,i),avg=w.reduce((s,x)=>s+x.v,0)/20;if(k[i].v<P.vol*avg||d.adx[i]<=d.adx[i-3])return 0;
 if(k[i].c>Math.max(...w.map(x=>x.h)))return 1;if(k[i].c<Math.min(...w.map(x=>x.l)))return-1;return 0}},
-{name:"ارتداد من بولينجر في سوق عرضي (+RSI)",f(k,d,i){if(d.adx[i]>=20)return 0;const a=band(d.c,i-1),b=band(d.c,i);
+{name:"ارتداد من بولينجر في سوق عرضي (+RSI)",f(k,d,i,P){if(d.adx[i]>=P.adx)return 0;const a=band(d.c,i-1),b=band(d.c,i);
 if(d.c[i-1]<a.lo&&d.c[i]>b.lo&&d.rsi[i]<45)return 1;if(d.c[i-1]>a.up&&d.c[i]<b.up&&d.rsi[i]>55)return-1;return 0}}];
-const SL=1.5,TP=2.5,HOLD=24,FEE=0.002;
-// لا ندخل إن كان الهدف أصغر من 3 أضعاف الرسوم
-const signal=(st,k,d,i)=>TP*d.atr[i]/d.c[i]<3*FEE?0:st.f(k,d,i);
-function evaluate(k){const d=prepare(k);d.adx=adx(k);d.vw=vwap(k);const cut=Math.floor(200+(k.length-200)*.7),last=k.length-1;
-const list=STRATS.map(st=>{const mk=()=>({n:0,w:0,r:0}),g={train:mk(),test:mk()};let free=0;
-for(let i=200;i+HOLD<k.length;i++){if(i<free||(i<cut&&i+HOLD>=cut))continue;const dir=signal(st,k,d,i);if(!dir)continue;
-const r=trade(k,d,i,dir,HOLD,FEE),x=g[i<cut?"train":"test"];x.n++;x.r+=r;if(r>0)x.w++;free=i+HOLD}
-const f=x=>({n:x.n,win:x.n?x.w/x.n*100:0,avg:x.n?x.r/x.n*100:0}),train=f(g.train),test=f(g.test);
-return{name:st.name,train,test,ok:train.n>=30&&test.n>=15&&train.avg>0&&test.avg>0,now:signal(st,k,d,last)}});
-return{list,price:d.c[last],atr:d.atr[last]}}
+let FEE=0.002;
+const BASE={adx:20,vol:1.5,sl:1.5,tp:2.5,hold:24};
+const EXITS=[[1,2,16],[1.5,2.5,24],[2,3,32]];
+// المعاملات التي تؤثر على كل استراتيجية
+const VARS=[[15,20,25].map(adx=>({adx})),[1.3,1.8,2.3].map(vol=>({vol})),[15,20,25].map(adx=>({adx}))];
+const signal=(st,k,d,i,P)=>P.tp*d.atr[i]/d.c[i]<3*FEE?0:st.f(k,d,i,P);
+function run1(st,k,d,P,from,to){let n=0,w=0,r=0,free=0;for(let i=from;i+P.hold<to;i++){if(i<free)continue;const dir=signal(st,k,d,i,P);if(!dir)continue;
+const x=trade(k,d,i,dir,P.hold,FEE,P.sl,P.tp);n++;r+=x;if(x>0)w++;free=i+P.hold}return{n,win:n?w/n*100:0,avg:n?r/n*100:0}}
+// الضبط الذاتي: اختيار على أول 60%، تحقق على 20%، ثم فحص أخير على آخر 20%
+function evaluate(k,tune=true){const d=prepare(k);d.adx=adx(k);d.vw=vwap(k);const a=Math.floor(200+(k.length-200)*.6),b=Math.floor(200+(k.length-200)*.8),last=k.length-1;
+const list=STRATS.map((st,j)=>{let best=null;const combos=tune?VARS[j].flatMap(v=>EXITS.map(([sl,tp,hold])=>({...BASE,...v,sl,tp,hold}))):[BASE];
+for(const P of combos){const train=run1(st,k,d,P,200,a),quality=train.n>=20?train.avg:-1e9;if(!best||quality>best.quality)best={P,train,quality}}
+const {P,train}=best,val=run1(st,k,d,P,a,b),test=run1(st,k,d,P,b,k.length);
+return{name:st.name,P,train,val,test,ok:train.n>=20&&val.n>=8&&test.n>=8&&train.avg>0&&val.avg>0&&test.avg>0,now:signal(st,k,d,last,P)}});
+return{list,price:d.c[last],atr:d.atr[last],t:k[last].t}}
 </script>
 <script>
 const $=id=>document.getElementById(id);
-const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:v<10?4:2});
+const fmt=v=>v.toLocaleString("en-US",v<1?{maximumSignificantDigits:5}:{maximumFractionDigits:v<10?4:2});
 async function get(url){const r=await Promise.race([fetch(url),new Promise((_,no)=>setTimeout(()=>no(Error("انتهت المهلة")),12000))]);if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
 const opt=u=>get(u).catch(()=>null);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -114,10 +123,14 @@ async function gate(sym,tf,count){const g=SEC[tf],m=new Map();let to=Math.floor(
 while(m.size<count){let r;try{r=await get(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${sym.replace("USDT","_USDT")}&interval=${tf}&limit=999&to=${to}`)}catch(e){if(m.size)break;throw e}
 const before=m.size;for(const x of r)m.set(+x[0],{t:x[0]*1000,o:+x[5],h:+x[3],l:+x[4],c:+x[2],v:+x[6]});if(m.size===before)break;to=Math.min(...m.keys())-g;await sleep(150)}
 return[...m.values()].sort((x,y)=>x.t-y.t).filter(x=>x.t+g*1000<=Date.now())}
+const SMALL=new Map(),feeFor=sym=>SMALL.has(sym)?0.006:0.002;
 const SOURCES=[["Coinbase",coinbase],["Gate",gate]],cache=new Map();let used="";
 async function history(sym,tf,count){const key=sym+tf+count,slot=Math.floor(Date.now()/(SEC[tf]*1000)),hit=cache.get(key);if(hit&&hit.slot===slot){used=hit.name;return hit.k}
-const errors=[];for(const [name,fn] of SOURCES){try{const k=await fn(sym,tf,count),last=k[k.length-1];
-if(k.length<250||Date.now()-last.t>3*SEC[tf]*1000)throw Error("بيانات ناقصة أو قديمة");cache.set(key,{slot,k,name});used=name;return k}catch(e){errors.push(name+": "+e.message)}}
+if(hit){const need=Math.ceil((Date.now()-hit.k[hit.k.length-1].t)/(SEC[tf]*1000))+3;if(need<200)try{const fresh=(await SOURCES.find(x=>x[0]===hit.name)[1](sym,tf,need)).slice(1),m=new Map(hit.k.map(x=>[x.t,x]));
+for(const x of fresh)m.set(x.t,x);const k=[...m.values()].sort((x,y)=>x.t-y.t).slice(-count);if(Date.now()-k[k.length-1].t<=3*SEC[tf]*1000){cache.set(key,{slot,k,name:hit.name});used=hit.name;return k}}catch(e){}}
+const errors=[],coin=SMALL.get(sym);for(const [name,fn] of coin?[...SOURCES].reverse():SOURCES){try{const k=await fn(sym,tf,count),last=k[k.length-1];
+if(k.length<250||Date.now()-last.t>3*SEC[tf]*1000)throw Error("بيانات ناقصة أو قديمة");
+if(coin&&Math.abs(last.c/coin.price-1)>0.15)throw Error("السعر لا يطابق العملة");cache.set(key,{slot,k,name});used=name;return k}catch(e){errors.push(name+": "+e.message)}}
 throw Error(errors.join(" | "))}
 function draw(cv,d,F){const g=cv.getContext("2d"),W=cv.width=700,H=cv.height=320,N=Math.min(150,d.c.length),s=d.c.length-N;
 const sets=[[d.c,"#e8ecf4"],[d.e20,"#3ecf8e"],[d.e50,"#f5b93b"],[d.e200,"#b07cf5"]];
@@ -133,7 +146,7 @@ history(sym,tf,1000),
 opt(`https://www.okx.com/api/v5/public/funding-rate?instId=${sym.replace("USDT","-USDT")}-SWAP`),
 opt("https://api.alternative.me/fng/?limit=1")]);
 if(k.length<250)throw Error("البيانات غير كافية");
-const d=prepare(k),i=k.length-1,res=score(k,d,i),bt=backtest(k,d);let total=res.total;const parts=[...res.parts],missing=[];
+const d=prepare(k),i=k.length-1,res=score(k,d,i),bt=backtest(k,d,6,30,feeFor(sym));let total=res.total;const parts=[...res.parts],missing=[];
 if(fund&&fund.data&&fund.data[0]){const f=+fund.data[0].fundingRate*100,v=f>0.05?-10:f<-0.05?10:0;parts.push({name:"معدل التمويل",v,note:f.toFixed(4)+"%"});total+=v}else missing.push("معدل التمويل");
 if(fng&&fng.data){const x=+fng.data[0].value,v=x<25?10:x>75?-10:0;parts.push({name:"الخوف والطمع",v,note:x+"/100"});total+=v}else missing.push("مؤشر الخوف والطمع");
 total=Math.max(-100,Math.min(100,total));
@@ -153,7 +166,7 @@ draw($("cv"),d,res.fib);
 $("out").insertAdjacentHTML("afterbegin",'<div id="final" class="card">جارٍ جمع المؤشرات...</div>');
 $("out").insertAdjacentHTML("beforeend",'<div id="more" class="card">جارٍ تحليل التاريخ والأوقات...</div>');
 let x={};try{x=await extra(sym)}catch(e){$("more").textContent="تعذر تحليل التاريخ: "+e.message}
-await decide({sym,tf,p,a:d.atr[i],total,tech:res.total,bt},x);
+fold();await decide({sym,tf,p,a:d.atr[i],total,tech:res.total,bt,t:k[i].t},x);
 }catch(e){$("out").textContent="تعذر التحليل: "+e.message+". سيُعاد المحاولة تلقائياً."}
 btn.disabled=false}
 const pct=v=>(v>0?"+":"")+v.toFixed(1)+"%";
@@ -161,14 +174,11 @@ const day=t=>new Date(t).toISOString().slice(0,10);
 const HIGHER={"5m":"1h","15m":"1h","30m":"4h","1h":"4h","4h":"1d"},NAMES={"5m":"5 دقائق","15m":"15 دقيقة","30m":"30 دقيقة","1h":"ساعة","4h":"4 ساعات","1d":"يوم"};
 const DUR={"5m":"30 دقيقة","15m":"90 دقيقة","1h":"6 ساعات","4h":"24 ساعة","1d":"6 أيام"};
 const SHORT=["5m","15m","30m"];
-async function scalp(tf,sym){const e=evaluate(await history(sym,tf,6000)),good=e.list.filter(x=>x.ok),fire=good.filter(x=>x.now);
-const dir=fire.length&&fire.every(x=>x.now===fire[0].now)?fire[0].now:0,best=[...fire].sort((a,b)=>b.test.avg-a.test.avg)[0];
-const why=!good.length?"لا توجد استراتيجية أثبتت ربحيتها على هذه العملة وهذا الإطار":!fire.length?"لا توجد إشارة على آخر شمعة":"الاستراتيجيات متعارضة";
-const p=e.price,a=e.atr,mins=HOLD*SEC[tf]/60;
-$("final").innerHTML=`<h2>نوع الصفقة (${NAMES[tf]})</h2><div class="big ${dir>0?"up":dir<0?"down":""}">${dir>0?"شراء 🟢":dir<0?"بيع 🔴":"انتظار ⚪"}</div>
-${dir?`<div>من: ${best.name}</div><div>نجاح سابق في فترة التأكيد: ${best.test.win.toFixed(0)}% من ${best.test.n} صفقة</div>`+row("دخول قرب",fmt(p),0)+row("وقف الخسارة",fmt(p-dir*SL*a),-1)+row("الهدف",fmt(p+dir*TP*a),1)+row("خروج زمني بعد",mins+" دقيقة",0):`<div class="mute">${why}</div>`}
-<h2 style="margin-top:12px">اختبار الاستراتيجيات</h2>${e.list.map(x=>row(`${x.ok?"✅":"❌"} ${x.name}`,`نجاح ${x.test.win.toFixed(0)}% · عائد ${x.test.avg.toFixed(2)}% (${x.test.n})`,x.ok?1:0)).join("")}
-<div class="mute">النسبة والعائد من فترة التأكيد بعد رسوم 0.2%. ✅ تعني ربحاً في فترتي الاختيار والتأكيد، ولا تضمن المستقبل. البطاقات التالية للسياق فقط.</div>`}
+async function scalp(tf,sym){const k=await history(sym,tf,6000);FEE=feeFor(sym);const e=evaluate(k,tuning()),r=pick(sym,tf,e),good=e.list.filter(x=>x.ok);
+const why=!good.length?"لا توجد استراتيجية أثبتت ربحيتها على هذه العملة وهذا الإطار":"لا توجد إشارة متفقة وغير موقوفة على آخر شمعة";
+$("final").innerHTML=(r?card(r):`<h2>نوع الصفقة (${NAMES[tf]})</h2><div class="big">انتظار ⚪</div><div class="mute">${why}</div>`)+
+`<details><summary>المزيد: اختبار الاستراتيجيات</summary>${e.list.map(x=>row(`${x.ok?"✅":"❌"} ${x.name}${suspended(sym,tf,x.name)?" (موقوفة)":""}`,`نجاح ${x.test.win.toFixed(0)}% · عائد ${x.test.avg.toFixed(2)}% (${x.test.n})`,x.ok?1:0)+`<div class="mute">الإعداد المختار: ADX ${x.P.adx} · حجم ${x.P.vol} · وقف ${x.P.sl} · هدف ${x.P.tp} · مدة ${x.P.hold} شمعة</div>`).join("")}</details>`;
+if(r)record(r)}
 async function decide(ctx,x){if(SHORT.includes(ctx.tf))return scalp(ctx.tf,ctx.sym).catch(e=>{$("final").textContent="تعذر اختبار الاستراتيجيات: "+e.message});
 const {sym,tf,p,a,total,tech}=ctx,items=[["مؤشرات الإطار المختار (مع التمويل والمعنويات)",total]],blocks=[];
 const hi=HIGHER[tf];
@@ -176,16 +186,16 @@ if(hi){try{const k=await history(sym,hi,1000),d=prepare(k),i=k.length-1,v=(d.e20
 if(v*total<0)blocks.push("الإشارة عكس ترند الإطار الأكبر")}catch(e){blocks.push("تعذر فحص الإطار الأكبر")}}
 // الأنماط والدورة أفقها أيام وشهور، فلا تدخل في الأطر القصيرة
 if(tf==="4h"||tf==="1d"){if(x.pattern!==undefined)items.push(["الترندات المشابهة",Math.sign(x.pattern)*10]);if(x.cycle!==undefined)items.push(["دورة التنصيف",Math.sign(x.cycle)*5])}
-const score=Math.max(-100,Math.min(100,items.reduce((s,y)=>s+y[1],0))),dir=score>=30?1:score<=-30?-1:0,fee=0.002;
+const score=Math.max(-100,Math.min(100,items.reduce((s,y)=>s+y[1],0))),dir=score>=30?1:score<=-30?-1:0,fee=feeFor(sym);
 if(!dir)blocks.push("المؤشرات غير متفقة بما يكفي");
 if(dir&&dir*tech<0)blocks.push("المؤشرات الفنية تخالف المجموع");
 if((3*a/p-fee)/(1.5*a/p+fee)<1)blocks.push("الحركة المتوقعة صغيرة مقارنة بالرسوم");
 if(ctx.bt.n<20)blocks.push("إشارات سابقة قليلة للحكم");else if(ctx.bt.avg<=0)blocks.push("الإشارة خسرت في الاختبار السابق لهذا الإطار");
 if(tf==="1h"&&x.sessions){const now=x.sessions[Math.floor(new Date(Date.now()+4*36e5).getUTCHours()/4)];if(!now.ok)blocks.push("الوقت الحالي لم يثبت ربحيته")}
-const go=dir&&!blocks.length,kind=go?(dir>0?"شراء 🟢":"بيع 🔴"):"انتظار ⚪";
+const go=dir&&!blocks.length;if(go)record({sym,tf,t:ctx.t,dir,entry:p,stop:p-dir*1.5*a,tp:p+dir*3*a,hold:6,fee});const kind=go?(dir>0?"شراء 🟢":"بيع 🔴"):"انتظار ⚪";
 $("final").innerHTML=`<h2>نوع الصفقة (${NAMES[tf]})</h2><div class="big ${go?(dir>0?"up":"down"):""}">${kind}</div><div>الدرجة المجمعة: ${score} · الميل: ${score>0?"صاعد":score<0?"هابط":"محايد"}</div>
 ${go?row("دخول قرب",fmt(p),0)+row("وقف الخسارة",fmt(p-dir*1.5*a),-1)+row("الهدف",fmt(p+dir*3*a),1)+row("خروج زمني بعد",DUR[tf],0):blocks.map(t=>`<div class="mute">• ${t}</div>`).join("")}
-${items.map(y=>row(y[0],y[1],y[1])).join("")}<div class="mute">محسوب على آخر شمعة مغلقة. "بيع" يعني الخروج من الشراء أو بيعاً في العقود. ليست نصيحة مالية.</div>`}
+${items.map(y=>row(y[0],y[1],y[1])).join("")}<div class="mute">القوة: ${Math.abs(score)} من 100. محسوب على آخر شمعة مغلقة. "بيع" يعني الخروج من الشراء أو بيعاً في العقود. ليست نصيحة مالية.</div>`}
 async function extra(sym){const days=await history(sym,"1d",5000).catch(()=>[]),hours=await history(sym,"1h",12000).catch(()=>[]);let html="";const info={};
 const c=days.map(x=>x.c);
 if(c.length>=200){const m=similar(c),t=similarTest(c);
@@ -202,6 +212,61 @@ html+=`<div class="card"><h2>أوقات الدخول (توقيت الإمارا�
 <div class="mute">متوسط العائد للصفقة بعد الرسوم (وعدد الصفقات)، بوقف وهدف وخروج بعد 6 ساعات. قد ينجح وقت بالصدفة.</div></div>`}
 if(hours.length<2000)html+='<div class="card">تحليل الأوقات يحتاج 2000 شمعة ساعة على الأقل.</div>';
 $("more").outerHTML=html;return info}
+function fold(){const box=document.createElement("details");box.className="card";box.innerHTML="<summary>المزيد: الرسم والمؤشرات والتاريخ</summary>";
+for(const el of [...$("out").children])if(el.id!=="final")box.appendChild(el);$("out").appendChild(box)}
+// سجل الإشارات (يبقى في هذا المتصفح)
+let LOG=[];try{LOG=JSON.parse(localStorage.getItem("signals"))||[]}catch(e){}
+const save=()=>{try{localStorage.setItem("signals",JSON.stringify(LOG.slice(-300)))}catch(e){}};
+function record(x){if(LOG.some(y=>y.sym===x.sym&&y.tf===x.tf&&(y.t===x.t||y.res===undefined)))return;LOG.push({...x,price:SMALL.has(x.sym)});save();showLog()}
+function outcome(x,k){const step=SEC[x.tf]*1000,after=k.filter(b=>b.t>x.t);if(!after.length||after[0].t>x.t+2*step||Math.abs(after[0].o/x.entry-1)>0.15)return;
+const end=x.t+x.hold*step;let exit;for(const b of after){if(b.t>end)break;
+if(x.dir>0?b.l<=x.stop:b.h>=x.stop){exit=x.dir>0?Math.min(x.stop,b.o):Math.max(x.stop,b.o);break}if(x.dir>0?b.h>=x.tp:b.l<=x.tp){exit=x.tp;break}if(b.t>=end){exit=b.c;break}}
+return exit===undefined?undefined:(x.dir*(exit/x.entry-1)-x.fee)*100}
+async function resolve(){for(const x of LOG.filter(y=>y.res===undefined)){try{const r=outcome(x,await history(x.sym,x.tf,1000));if(r!==undefined)x.res=r}catch(e){}}save();showLog()}
+function showLog(){if(!LOG.length)return;const done=LOG.filter(x=>x.res!==undefined),w=done.filter(x=>x.res>0).length,sum=done.reduce((s,x)=>s+x.res,0);
+$("log").innerHTML=(done.length?row("مغلقة",done.length,0)+row("نسبة النجاح",(w/done.length*100).toFixed(0)+"%",0)+row("متوسط العائد بعد الرسوم",(sum/done.length).toFixed(2)+"%",sum):"لا توجد صفقات مغلقة بعد.")+
+LOG.slice(-8).reverse().map(x=>row(`${x.sym} · ${NAMES[x.tf]} · ${x.dir>0?"شراء":"بيع"}`,x.res===undefined?"مفتوحة":x.res.toFixed(2)+"%",x.res||0)).join("")}
+// قائمة العملات الصغيرة من CoinGecko
+async function loadSmall(){const found=[];for(let page=1;page<=8;page++){const r=await get(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}`);
+found.push(...r.filter(c=>c.market_cap>=2e7&&c.market_cap<=5e7&&c.total_volume>=1e6&&!/usd|eur/i.test(c.symbol)));if(!r.length||r[r.length-1].market_cap<2e7)break;await sleep(1500)}
+found.sort((a,b)=>b.total_volume-a.total_volume);SMALL.clear();
+for(const c of found){const sym=c.symbol.toUpperCase()+"USDT";if(/^[A-Z0-9]+$/.test(sym)&&!SMALL.has(sym)&&SMALL.size<30&&![...$("sym").options].some(o=>o.value===sym&&!o.dataset.small))SMALL.set(sym,{price:c.current_price})}
+$("sym").querySelectorAll("[data-small]").forEach(o=>o.remove());for(const sym of SMALL.keys()){const o=new Option(sym,sym);o.dataset.small=1;$("sym").add(o)}}
+const tuning=()=>$("tune").checked;
+// يوقف استراتيجية خسرت فعلياً على هذه العملة خلال آخر 7 أيام
+function suspended(sym,tf,name){const r=LOG.filter(x=>x.sym===sym&&x.tf===tf&&x.strat===name&&x.res!==undefined&&Date.now()-x.t<7*864e5).slice(-10);return tuning()&&r.length>=5&&r.reduce((s,x)=>s+x.res,0)<=0}
+function pick(sym,tf,e){const fire=e.list.filter(x=>x.ok&&x.now&&!suspended(sym,tf,x.name));if(!fire.length||fire.some(x=>x.now!==fire[0].now))return;
+const b=fire.sort((x,y)=>y.val.avg-x.val.avg)[0],dir=b.now,P=b.P,p=e.price,a=e.atr,fee=FEE;
+return{sym,tf,t:e.t,dir,strat:b.name,entry:p,stop:p-dir*P.sl*a,tp:p+dir*P.tp*a,hold:P.hold,fee,win:b.test.win,n:b.test.n,avg:b.test.avg,gain:(P.tp*a/p-fee)*100,loss:(P.sl*a/p+fee)*100}}
+const card=r=>`<div class="card"><div class="big ${r.dir>0?"up":"down"}">${r.sym} · ${r.dir>0?"شراء 🟢":"بيع 🔴"} · ${NAMES[r.tf]}</div>${row("دخول",fmtP(r.entry),0)}${row("وقف",fmtP(r.stop),-1)}${row("هدف",fmtP(r.tp),1)}
+${r.gain!==undefined?row("ربح إن تحقق الهدف","+"+r.gain.toFixed(2)+"%",1)+row("خسارة إن ضُرب الوقف","-"+r.loss.toFixed(2)+"%",-1):""}${row("متوسط العائد السابق للصفقة",r.avg.toFixed(2)+"%",r.avg)}${row("نسبة النجاح السابقة",r.win.toFixed(0)+"% من "+r.n+" صفقة",0)}
+${row("صالحة حتى",new Date(r.t+2*SEC[r.tf]*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}),0)}${row("أقصى مدة للصفقة",r.hold*SEC[r.tf]/3600+" ساعة",0)}</div>`;
+async function best(){if($("go").disabled)return;lock(true);const box=$("best"),found=[];let failed=0,note="";
+try{box.textContent="جلب القائمة...";try{await loadSmall()}catch(e){note="تعذر جلب العملات الصغيرة، فُحصت الكبيرة فقط."}
+await resolve();const list=[...$("sym").options].map(o=>o.value),total=list.length*2;let done=0;
+const render=status=>{const live=found.filter(r=>Date.now()<r.t+2*SEC[r.tf]*1000).sort((a,b)=>b.avg-a.avg);box.innerHTML=`<div>${status}</div>${note?`<div>${note}</div>`:""}${failed?`<div>تعذر ${failed} فحصاً.</div>`:""}`+live.map(card).join("")};
+for(const sym of list)for(const tf of ["15m","30m"]){render(`فحص ${sym} (${++done}/${total})...`);try{const r=await check(sym,tf);if(r){found.push(r);record(r)}}catch(e){failed++}await sleep(0)}
+render(`اكتمل ${new Date().toLocaleTimeString("en-GB")}: فُحص ${total-failed} من ${total}.`);
+if(!found.some(r=>Date.now()<r.t+2*SEC[r.tf]*1000))box.insertAdjacentHTML("beforeend","<div>لا توجد فرصة صالحة تجتاز الشروط الآن.</div>")
+}catch(e){box.textContent="تعذر المسح: "+e.message}lock(false)}
+async function check(sym,tf){const fee=feeFor(sym);
+if(SHORT.includes(tf)){const k=await history(sym,tf,6000);FEE=fee;return pick(sym,tf,evaluate(k,tuning()))}
+const k=await history(sym,tf,1000),d=prepare(k),i=k.length-1,total=score(k,d,i).total,bt=backtest(k,d,6,30,fee),p=d.c[i],a=d.atr[i],dir=Math.sign(total);
+if(Math.abs(total)<30||bt.n<20||bt.avg<=0||(3*a/p-fee)/(1.5*a/p+fee)<1)return;
+return{sym,tf,t:k[i].t,dir,entry:p,stop:p-dir*1.5*a,tp:p+dir*3*a,hold:6,fee,win:bt.win,n:bt.n,avg:bt.avg}}
+const BUTTONS=["go","scanMain","scanSmall","bestBtn"],lock=v=>BUTTONS.forEach(id=>$(id).disabled=v);
+async function scan(small){if($("go").disabled)return;lock(true);const tf=$("tf").value,box=$("scan");
+try{if(small){box.textContent="جلب قائمة العملات...";await loadSmall()}
+const list=small?[...SMALL.keys()]:[...$("sym").options].filter(o=>!o.dataset.small).map(o=>o.value),found=[];let failed=0;
+for(let j=0;j<list.length;j++){box.textContent=`فحص ${list[j]} (${j+1}/${list.length})...`;try{const r=await check(list[j],tf);if(r){found.push(r);record(r)}}catch(e){failed++}}
+found.sort((a,b)=>b.avg-a.avg);
+box.innerHTML=`<div>فُحصت ${list.length-failed} من ${list.length} على إطار ${NAMES[tf]} · ${new Date().toLocaleTimeString("en-GB")}</div>${failed?`<div>تعذر جلب أو مطابقة ${failed} عملة.</div>`:""}`+
+(found.map(card).join("")||"<div>لا توجد فرصة تجتاز الشروط الآن.</div>")
+}catch(e){box.textContent="تعذر المسح: "+e.message}lock(false)}
+const fmtP=v=>v.toLocaleString("en-US",{maximumSignificantDigits:6});
+$("scanMain").onclick=()=>scan(false);$("scanSmall").onclick=()=>scan(true);
+$("bestBtn").onclick=best;setInterval(()=>{if($("auto").checked)best()},9e5);
+showLog();setInterval(()=>{if(!$("go").disabled)resolve()},12e4);
 $("go").onclick=run;
 const auto=()=>{if(!$("go").disabled)run()};
 $("sym").onchange=$("tf").onchange=auto;
