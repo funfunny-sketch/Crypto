@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>محلل العملات الرقمية</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f1420;color:#e8ecf4;margin:0;padding:16px;max-width:720px;margin-inline:auto}
+.card{background:#1a2132;border-radius:12px;padding:14px;margin-top:12px}
+select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #38415a;background:#222b40;color:inherit}
+button{background:#3b6ef5;border:0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #2a3350}
+.up{color:#3ecf8e}.down{color:#ff6b6b}.mute{color:#9aa4bd;font-size:13px}
+canvas{width:100%;height:240px}
+h1{font-size:20px}h2{font-size:15px;margin:0 0 8px}
+.big{font-size:24px;font-weight:700}
+</style>
+</head>
+<body>
+<h1>محلل العملات الرقمية</h1>
+<select id="sym"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option></select>
+<select id="tf"><option value="1h">ساعة</option><option value="4h" selected>4 ساعات</option><option value="1d">يوم</option></select>
+<button id="go">حلّل</button>
+<div id="out" class="card">جارٍ التحميل...</div>
+<p class="mute">أداة تعليمية. الإشارات احتمالية وليست نصيحة مالية، وقد تخسر رأس مالك.</p>
+<script id="logic">
+function ema(a,n){const k=2/(n+1);let e=a[0];return a.map((v,i)=>e=i?v*k+e*(1-k):v)}
+function rsi(c,n=14){let g=0,l=0;const out=[50];for(let i=1;i<c.length;i++){const d=c[i]-c[i-1],m=Math.min(i,n);g+=(Math.max(d,0)-g)/m;l+=(Math.max(-d,0)-l)/m;out.push(g+l===0?50:100*g/(g+l))}return out}
+function atr(k,n=14){let a=k[0].h-k[0].l;return k.map((x,i)=>{if(i){const p=k[i-1].c,tr=Math.max(x.h-x.l,Math.abs(x.h-p),Math.abs(x.l-p));a+=(tr-a)/Math.min(i+1,n)}return a})}
+function prepare(k){const c=k.map(x=>x.c),f=ema(c,12),s=ema(c,26),macd=f.map((v,i)=>v-s[i]);
+return{c,e20:ema(c,20),e50:ema(c,50),e200:ema(c,200),rsi:rsi(c),macd,sig:ema(macd,9),atr:atr(k)}}
+function fib(k,i,len=120){const w=k.slice(Math.max(0,i-len+1),i+1);let hi=0,lo=0;w.forEach((x,j)=>{if(x.h>w[hi].h)hi=j;if(x.l<w[lo].l)lo=j});
+const H=w[hi].h,L=w[lo].l,up=hi>lo;return{up,H,L,levels:[.236,.382,.5,.618,.786].map(r=>({r,p:up?H-(H-L)*r:L+(H-L)*r}))}}
+// يستخدم فقط البيانات حتى الشمعة i (بلا اطلاع على المستقبل)
+function score(k,d,i){const p=d.c[i],parts=[];const add=(name,v,note)=>parts.push({name,v,note});
+add("اتجاه EMA 20/50",d.e20[i]>d.e50[i]?20:-20,d.e20[i]>d.e50[i]?"صاعد":"هابط");
+add("السعر مقابل EMA 200",p>d.e200[i]?15:-15,p>d.e200[i]?"فوقه":"تحته");
+add("MACD",d.macd[i]>d.sig[i]?15:-15,d.macd[i]>d.sig[i]?"زخم إيجابي":"زخم سلبي");
+const r=d.rsi[i];add("RSI",r>70?-15:r<30?15:0,r.toFixed(0));
+const vol=k.slice(Math.max(0,i-20),i),avg=vol.reduce((s,x)=>s+x.v,0)/(vol.length||1),ratio=avg?k[i].v/avg:1;
+add("الحجم",ratio>1.5?(k[i].c>=k[i].o?15:-15):0,ratio.toFixed(2)+"× المتوسط");
+const F=fib(k,i),near=F.levels.find(l=>l.r>=.382&&l.r<=.618&&Math.abs(p-l.p)<d.atr[i]*.5);
+add("فيبوناتشي",near?(F.up?15:-15):0,near?"قرب مستوى "+(near.r*100).toFixed(1)+"%":"بعيد عن المستويات الرئيسية");
+return{total:parts.reduce((s,x)=>s+x.v,0),parts,fib:F}}
+function backtest(k,d,h=6,th=30,fee=0.002){let n=0,win=0,ret=0,ups=0,all=0;
+for(let i=200;i+h<k.length;i+=h){const m=d.c[i+h]/d.c[i]-1;all++;if(m>0)ups++;const s=score(k,d,i).total;if(Math.abs(s)<th)continue;const t=Math.sign(s)*m-fee;n++;ret+=t;if(t>0)win++}
+return{n,win:n?win/n*100:0,avg:n?ret/n*100:0,baseUp:all?ups/all*100:0}}
+// تشابه الأنماط: ارتباط آخر win يوماً مع نوافذ سابقة انتهت نتائجها قبل النافذة الحالية
+function corr(a,b){const n=a.length;let ma=0,mb=0;for(let i=0;i<n;i++){ma+=a[i]/n;mb+=b[i]/n}let x=0,y=0,z=0;for(let i=0;i<n;i++){const p=a[i]-ma,q=b[i]-mb;x+=p*q;y+=p*p;z+=q*q}return y&&z?x/Math.sqrt(y*z):0}
+const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function similar(c,end=c.length-1,win=60,h=30,top=5){const lg=c.map(Math.log),cur=lg.slice(end-win+1,end+1),all=[];
+for(let j=win-1;j+h<=end-win;j++)all.push({j,r:corr(cur,lg.slice(j-win+1,j+1))});
+all.sort((a,b)=>b.r-a.r);const pick=[];
+for(const m of all){if(m.r<0.7||pick.length>=top)break;if(pick.every(x=>Math.abs(x.j-m.j)>=win))pick.push({...m,ret:(c[m.j+h]/c[m.j]-1)*100})}
+return pick}
+function similarTest(c,h=30){let n=0,hit=0,up=0;for(let e=400;e+h<c.length;e+=h){const m=similar(c,e);if(m.length<3)continue;const pred=median(m.map(x=>x.ret)),real=c[e+h]-c[e];n++;if((pred>0)===(real>0))hit++;if(real>0)up++}
+return{n,hit:n?hit/n*100:0,up:n?up/n*100:0}}
+const HALVINGS=["2012-11-28","2016-07-09","2020-05-11","2024-04-20"].map(x=>Date.parse(x));
+function cycle(days,now,h=90){const D=864e5,last=HALVINGS[HALVINGS.length-1],off=Math.floor((now-last)/D),out=[];
+for(const hv of HALVINGS.slice(0,-1)){const t=hv+off*D,i=days.findIndex(x=>x.t>=t);if(i<0||days[i].t-t>2*D||i+h>=days.length)continue;out.push({year:new Date(hv).getUTCFullYear(),date:days[i].t,ret:(days[i+h].c/days[i].c-1)*100})}
+return{off,out}}
+// صفقة بوقف 1.5×ATR وهدف 3×ATR وخروج زمني؛ إن لُمس الاثنان في شمعة واحدة نفترض الوقف
+function trade(k,d,i,dir,h=6,fee=0.002){const e=d.c[i],stop=e-dir*1.5*d.atr[i],tp=e+dir*3*d.atr[i];let x=d.c[i+h];
+for(let j=i+1;j<=i+h;j++){const b=k[j];if(dir>0?b.l<=stop:b.h>=stop){x=dir>0?Math.min(stop,b.o):Math.max(stop,b.o);break}if(dir>0?b.h>=tp:b.l<=tp){x=tp;break}}
+return dir*(x/e-1)-fee}
+// كتل من 4 ساعات بتوقيت الإمارات: أول 70% للاختيار وآخر 30% للتأكيد
+function sessions(k,d,h=6,th=30){const mk=()=>({n:0,w:0,ret:0}),B=[...Array(6)].map(()=>({train:mk(),test:mk()})),cut=Math.floor(200+(k.length-200)*.7),free=Array(6).fill(0);
+for(let i=200;i+h<k.length;i++){const hour=new Date(k[i].t+36e5+4*36e5).getUTCHours(),b=Math.floor(hour/4);if(i<free[b])continue;if(i<cut&&i+h>=cut)continue;
+const s=score(k,d,i).total;if(Math.abs(s)<th)continue;const r=trade(k,d,i,Math.sign(s),h),g=B[b][i<cut?"train":"test"];g.n++;g.ret+=r;if(r>0)g.w++;free[b]=i+h}
+return B.map((x,b)=>{const f=g=>({n:g.n,win:g.n?g.w/g.n*100:0,avg:g.n?g.ret/g.n*100:0}),train=f(x.train),test=f(x.test);
+return{from:b*4,to:b*4+4,train,test,ok:train.n>=30&&test.n>=15&&train.avg>0&&test.avg>0}})}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:v<10?4:2});
+async function get(url){const r=await Promise.race([fetch(url),new Promise((_,no)=>setTimeout(()=>no(Error("انتهت المهلة")),12000))]);if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
+const opt=u=>get(u).catch(()=>null);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const SEC={"1h":3600,"4h":14400,"1d":86400};
+// Coinbase: حتى 300 شمعة في الطلب، ولا يوفر 4 ساعات فنجمعها من شموع الساعة
+async function coinbase(sym,tf,count){const g=tf==="1d"?86400:3600,need=tf==="4h"?count*4:count,m=new Map();let end=Math.floor(Date.now()/1000/g)*g;
+while(m.size<need){const url=`https://api.exchange.coinbase.com/products/${sym.replace("USDT","-USD")}/candles?granularity=${g}&start=${new Date((end-299*g)*1000).toISOString()}&end=${new Date(end*1000).toISOString()}`;
+let r;for(let a=0;;a++){try{r=await get(url);break}catch(e){if(a>=3)throw e;await sleep(1000*(a+1))}}
+if(!r.length)break;for(const [t,l,h,o,c,v] of r)m.set(t,{t:t*1000,o,h,l,c,v});end-=300*g;await sleep(150)}
+const k=[...m.values()].sort((x,y)=>x.t-y.t).filter(x=>x.t+g*1000<=Date.now());return tf==="4h"?group(k,SEC["4h"]*1000):k}
+function group(k,ms){const out=[];for(const x of k){const t=Math.floor(x.t/ms)*ms,last=out[out.length-1];
+if(last&&last.t===t){last.h=Math.max(last.h,x.h);last.l=Math.min(last.l,x.l);last.c=x.c;last.v+=x.v}else out.push({...x,t})}
+if(out.length&&out[out.length-1].t+ms>Date.now())out.pop();return out}
+async function gate(sym,tf,count){const g=SEC[tf],m=new Map();let to=Math.floor(Date.now()/1000);
+while(m.size<count){let r;try{r=await get(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${sym.replace("USDT","_USDT")}&interval=${tf}&limit=999&to=${to}`)}catch(e){if(m.size)break;throw e}
+const before=m.size;for(const x of r)m.set(+x[0],{t:x[0]*1000,o:+x[5],h:+x[3],l:+x[4],c:+x[2],v:+x[6]});if(m.size===before)break;to=Math.min(...m.keys())-g;await sleep(150)}
+return[...m.values()].sort((x,y)=>x.t-y.t).filter(x=>x.t+g*1000<=Date.now())}
+const SOURCES=[["Coinbase",coinbase],["Gate",gate]],cache=new Map();let used="";
+async function history(sym,tf,count){const key=sym+tf+count,slot=Math.floor(Date.now()/(SEC[tf]*1000)),hit=cache.get(key);if(hit&&hit.slot===slot){used=hit.name;return hit.k}
+const errors=[];for(const [name,fn] of SOURCES){try{const k=await fn(sym,tf,count),last=k[k.length-1];
+if(k.length<250||Date.now()-last.t>3*SEC[tf]*1000)throw Error("بيانات ناقصة أو قديمة");cache.set(key,{slot,k,name});used=name;return k}catch(e){errors.push(name+": "+e.message)}}
+throw Error(errors.join(" | "))}
+function draw(cv,d,F){const g=cv.getContext("2d"),W=cv.width=700,H=cv.height=320,N=Math.min(150,d.c.length),s=d.c.length-N;
+const sets=[[d.c,"#e8ecf4"],[d.e20,"#3ecf8e"],[d.e50,"#f5b93b"],[d.e200,"#b07cf5"]];
+const vals=sets.flatMap(x=>x[0].slice(s)).concat(F.levels.map(l=>l.p)),mn=Math.min(...vals),mx=Math.max(...vals),y=v=>H-8-(v-mn)/(mx-mn||1)*(H-16);
+g.setLineDash([5,5]);g.strokeStyle="#56617f";g.fillStyle="#9aa4bd";g.font="14px sans-serif";
+F.levels.forEach(l=>{g.beginPath();g.moveTo(0,y(l.p));g.lineTo(W,y(l.p));g.stroke();g.fillText((l.r*100).toFixed(1)+"%",4,y(l.p)-3)});
+g.setLineDash([]);sets.forEach(([a,col])=>{g.strokeStyle=col;g.lineWidth=2;g.beginPath();a.slice(s).forEach((v,i)=>{const x=i*W/(N-1);i?g.lineTo(x,y(v)):g.moveTo(x,y(v))});g.stroke()})}
+const row=(a,b,v)=>`<div class="row"><span>${a}</span><span class="${v>0?"up":v<0?"down":""}">${b}</span></div>`;
+async function run(){const sym=$("sym").value,tf=$("tf").value,btn=$("go");btn.disabled=true;$("out").textContent="جارٍ التحميل...";
+try{
+const [k,fund,fng]=await Promise.all([
+history(sym,tf,1000),
+opt(`https://www.okx.com/api/v5/public/funding-rate?instId=${sym.replace("USDT","-USDT")}-SWAP`),
+opt("https://api.alternative.me/fng/?limit=1")]);
+if(k.length<250)throw Error("البيانات غير كافية");
+const d=prepare(k),i=k.length-1,res=score(k,d,i),bt=backtest(k,d);let total=res.total;const parts=[...res.parts],missing=[];
+if(fund&&fund.data&&fund.data[0]){const f=+fund.data[0].fundingRate*100,v=f>0.05?-10:f<-0.05?10:0;parts.push({name:"معدل التمويل",v,note:f.toFixed(4)+"%"});total+=v}else missing.push("معدل التمويل");
+if(fng&&fng.data){const x=+fng.data[0].value,v=x<25?10:x>75?-10:0;parts.push({name:"الخوف والطمع",v,note:x+"/100"});total+=v}else missing.push("مؤشر الخوف والطمع");
+total=Math.max(-100,Math.min(100,total));
+const verdict=total>=30?["ميل صاعد","up"]:total<=-30?["ميل هابط","down"]:["محايد / انتظر",""];
+const p=d.c[i],range=d.atr[i]*Math.sqrt(6);
+$("out").innerHTML=`<div class="big ${verdict[1]}">${verdict[0]} (${total})</div>
+<div>آخر إغلاق: ${fmt(p)}</div>
+<div class="mute">المصدر: ${used} · آخر تحديث: ${new Date().toLocaleTimeString("en-GB")}</div>
+<div class="mute">نطاق تقديري تقريبي لست شموع قادمة: ${fmt(p-range)} – ${fmt(p+range)}</div>
+<div class="card"><canvas id="cv"></canvas><div class="mute">أبيض: السعر · أخضر: EMA20 · أصفر: EMA50 · بنفسجي: EMA200</div></div>
+<div class="card"><h2>تفاصيل الإشارة</h2>${parts.map(x=>row(x.name,x.note+" ("+x.v+")",x.v)).join("")}
+${missing.length?`<div class="mute">تعذر جلب: ${missing.join("، ")}</div>`:""}</div>
+<div class="card"><h2>مستويات فيبوناتشي (${res.fib.up?"موجة صاعدة":"موجة هابطة"})</h2>${res.fib.levels.map(l=>row((l.r*100).toFixed(1)+"%",fmt(l.p),0)).join("")}</div>
+<div class="card"><h2>اختبار على البيانات السابقة</h2>${row("عدد الإشارات",bt.n,0)}${row("صفقات رابحة بعد الرسوم",bt.win.toFixed(1)+"%",0)}${row("متوسط العائد للصفقة",bt.avg.toFixed(2)+"%",bt.avg)}${row("نسبة فترات الصعود للمقارنة",bt.baseUp.toFixed(1)+"%",0)}
+<div class="mute">يشمل المؤشرات الفنية فقط (دون التمويل والمعنويات). إن كان متوسط العائد صفراً أو سالباً فلا تعتمد على الإشارة.</div></div>`;
+draw($("cv"),d,res.fib);
+$("out").insertAdjacentHTML("beforeend",plan(p,d.atr[i],total,tf)+'<div id="more" class="card">جارٍ تحليل التاريخ والأوقات...</div>');
+try{await extra(sym)}catch(e){$("more").textContent="تعذر تحليل التاريخ: "+e.message}
+}catch(e){$("out").textContent="تعذر التحليل: "+e.message+". سيُعاد المحاولة تلقائياً."}
+btn.disabled=false}
+const pct=v=>(v>0?"+":"")+v.toFixed(1)+"%";
+const day=t=>new Date(t).toISOString().slice(0,10);
+function plan(p,a,total,tf){if(Math.abs(total)<30)return'<div class="card"><h2>خطة الدخول والخروج</h2>لا دخول الآن: الإشارة ضعيفة.</div>';
+const dir=Math.sign(total),dur={"1h":"6 ساعات","4h":"24 ساعة","1d":"6 أيام"}[tf];
+return`<div class="card"><h2>خطة الدخول والخروج (${dir>0?"شراء":"بيع / خروج من الشراء"})</h2>${row("دخول قرب",fmt(p),0)}${row("وقف الخسارة",fmt(p-dir*1.5*a),-1)}${row("الهدف",fmt(p+dir*3*a),1)}${row("خروج زمني بعد",dur,0)}<div class="mute">راجع قسم الأوقات قبل الدخول.</div></div>`}
+async function extra(sym){const days=await history(sym,"1d",5000).catch(()=>[]),hours=await history(sym,"1h",12000).catch(()=>[]);let html="";
+const c=days.map(x=>x.c);
+if(c.length>=200){const m=similar(c),t=similarTest(c);
+html+=`<div class="card"><h2>ترندات سابقة مشابهة لآخر 60 يوماً</h2>${m.map(x=>row(`انتهى ${day(days[x.j].t)} · تشابه ${(x.r*100).toFixed(0)}%`,"بعد 30 يوماً: "+pct(x.ret),x.ret)).join("")||"لا يوجد تشابه كافٍ."}
+${m.length?row("الوسيط",pct(median(m.map(x=>x.ret))),median(m.map(x=>x.ret))):""}<div class="mute">دقة الطريقة سابقاً: ${t.n?`${t.hit.toFixed(0)}% من ${t.n} حالة، مقابل ${t.up.toFixed(0)}% كانت صاعدة أصلاً`:"البيانات لا تكفي"}.</div></div>`}
+else html+='<div class="card">مقارنة الأنماط تحتاج 200 شمعة يومية على الأقل.</div>';
+if(sym==="BTCUSDT"&&days.length){const y=cycle(days,Date.now());
+html+=`<div class="card"><h2>دورة التنصيف</h2><div>مضى ${y.off} يوماً على تنصيف أبريل 2024.</div>${y.out.map(x=>row(`دورة ${x.year} (من ${day(x.date)})`,"بعد 90 يوماً: "+pct(x.ret),x.ret)).join("")}<div class="mute">عينة صغيرة جداً (${y.out.length})، فهي للسياق وليست للتنبؤ.</div></div>`}
+if(hours.length>=2000){const d=prepare(hours),B=sessions(hours,d),good=B.filter(x=>x.ok);
+html+=`<div class="card"><h2>أوقات الدخول (توقيت الإمارات، إشارات إطار الساعة)</h2>${B.map(x=>row(`${x.from}:00 – ${x.to}:00 ${x.ok?"✅":""}`,`اختيار ${x.train.avg.toFixed(2)}% (${x.train.n}) · تأكيد ${x.test.avg.toFixed(2)}% (${x.test.n})`,x.ok?1:0)).join("")}
+<div>${good.length?"أوقات رابحة في الفترتين: "+good.map(x=>`${x.from}:00–${x.to}:00`).join("، "):"لا يوجد وقت أثبت ربحية في الفترتين: لا تعتمد على التوقيت."}</div>
+<div class="mute">متوسط العائد للصفقة بعد الرسوم (وعدد الصفقات)، بوقف وهدف وخروج بعد 6 ساعات. قد ينجح وقت بالصدفة.</div></div>`}
+if(hours.length<2000)html+='<div class="card">تحليل الأوقات يحتاج 2000 شمعة ساعة على الأقل.</div>';
+$("more").outerHTML=html}
+$("go").onclick=run;
+const auto=()=>{if(!$("go").disabled)run()};
+$("sym").onchange=$("tf").onchange=auto;
+setInterval(auto,5*60*1000);
+run();
+</script>
+</body>
+</html>
