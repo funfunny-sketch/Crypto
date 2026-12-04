@@ -19,7 +19,7 @@ h1{font-size:20px}h2{font-size:15px;margin:0 0 8px}
 <body>
 <h1>محلل العملات الرقمية</h1>
 <select id="sym"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option></select>
-<select id="tf"><option value="1h">ساعة</option><option value="4h" selected>4 ساعات</option><option value="1d">يوم</option></select>
+<select id="tf"><option value="5m">5 دقائق</option><option value="15m">15 دقيقة</option><option value="30m">30 دقيقة</option><option value="1h">ساعة</option><option value="4h" selected>4 ساعات</option><option value="1d">يوم</option></select>
 <button id="go">حلّل</button>
 <div id="out" class="card">جارٍ التحميل...</div>
 <p class="mute">أداة تعليمية. الإشارات احتمالية وليست نصيحة مالية، وقد تخسر رأس مالك.</p>
@@ -69,6 +69,30 @@ for(let i=200;i+h<k.length;i++){const hour=new Date(k[i].t+36e5+4*36e5).getUTCHo
 const s=score(k,d,i).total;if(Math.abs(s)<th)continue;const r=trade(k,d,i,Math.sign(s),h),g=B[b][i<cut?"train":"test"];g.n++;g.ret+=r;if(r>0)g.w++;free[b]=i+h}
 return B.map((x,b)=>{const f=g=>({n:g.n,win:g.n?g.w/g.n*100:0,avg:g.n?g.ret/g.n*100:0}),train=f(x.train),test=f(x.test);
 return{from:b*4,to:b*4+4,train,test,ok:train.n>=30&&test.n>=15&&train.avg>0&&test.avg>0}})}
+// استراتيجيات الأطر القصيرة: كل قرار يستخدم بيانات حتى الشمعة i فقط
+function adx(k,n=14){let tr=0,p=0,m=0,a=0;return k.map((x,i)=>{if(!i)return 0;const q=k[i-1],up=x.h-q.h,dn=q.l-x.l,w=Math.min(i,n);
+tr+=(Math.max(x.h-x.l,Math.abs(x.h-q.c),Math.abs(x.l-q.c))-tr)/w;p+=((up>dn&&up>0?up:0)-p)/w;m+=((dn>up&&dn>0?dn:0)-m)/w;
+const dp=tr?p/tr:0,dm=tr?m/tr:0;a+=((dp+dm?100*Math.abs(dp-dm)/(dp+dm):0)-a)/w;return a})}
+function vwap(k){let day=-1,pv=0,v=0;return k.map(x=>{const t=Math.floor(x.t/864e5);if(t!==day){day=t;pv=0;v=0}pv+=(x.h+x.l+x.c)/3*x.v;v+=x.v;return v?pv/v:x.c})}
+function band(c,i){const w=c.slice(i-19,i+1),m=w.reduce((s,v)=>s+v,0)/20,sd=Math.sqrt(w.reduce((s,v)=>s+(v-m)**2,0)/20);return{up:m+2*sd,lo:m-2*sd}}
+const STRATS=[
+{name:"ارتداد مع الترند (EMA + VWAP + ADX)",f(k,d,i){const x=k[i];if(d.adx[i]<20)return 0;
+if(d.e20[i]>d.e50[i]&&x.c>d.vw[i]&&x.l<=d.e20[i]&&x.c>d.e20[i]&&x.c>x.o)return 1;
+if(d.e20[i]<d.e50[i]&&x.c<d.vw[i]&&x.h>=d.e20[i]&&x.c<d.e20[i]&&x.c<x.o)return-1;return 0}},
+{name:"اختراق بحجم تداول (20 شمعة)",f(k,d,i){const w=k.slice(i-20,i),avg=w.reduce((s,x)=>s+x.v,0)/20;if(k[i].v<1.5*avg||d.adx[i]<=d.adx[i-3])return 0;
+if(k[i].c>Math.max(...w.map(x=>x.h)))return 1;if(k[i].c<Math.min(...w.map(x=>x.l)))return-1;return 0}},
+{name:"ارتداد من بولينجر في سوق عرضي (+RSI)",f(k,d,i){if(d.adx[i]>=20)return 0;const a=band(d.c,i-1),b=band(d.c,i);
+if(d.c[i-1]<a.lo&&d.c[i]>b.lo&&d.rsi[i]<45)return 1;if(d.c[i-1]>a.up&&d.c[i]<b.up&&d.rsi[i]>55)return-1;return 0}}];
+const SL=1.5,TP=2.5,HOLD=24,FEE=0.002;
+// لا ندخل إن كان الهدف أصغر من 3 أضعاف الرسوم
+const signal=(st,k,d,i)=>TP*d.atr[i]/d.c[i]<3*FEE?0:st.f(k,d,i);
+function evaluate(k){const d=prepare(k);d.adx=adx(k);d.vw=vwap(k);const cut=Math.floor(200+(k.length-200)*.7),last=k.length-1;
+const list=STRATS.map(st=>{const mk=()=>({n:0,w:0,r:0}),g={train:mk(),test:mk()};let free=0;
+for(let i=200;i+HOLD<k.length;i++){if(i<free||(i<cut&&i+HOLD>=cut))continue;const dir=signal(st,k,d,i);if(!dir)continue;
+const r=trade(k,d,i,dir,HOLD,FEE),x=g[i<cut?"train":"test"];x.n++;x.r+=r;if(r>0)x.w++;free=i+HOLD}
+const f=x=>({n:x.n,win:x.n?x.w/x.n*100:0,avg:x.n?x.r/x.n*100:0}),train=f(g.train),test=f(g.test);
+return{name:st.name,train,test,ok:train.n>=30&&test.n>=15&&train.avg>0&&test.avg>0,now:signal(st,k,d,last)}});
+return{list,price:d.c[last],atr:d.atr[last]}}
 </script>
 <script>
 const $=id=>document.getElementById(id);
@@ -76,13 +100,13 @@ const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:v<10?4:2});
 async function get(url){const r=await Promise.race([fetch(url),new Promise((_,no)=>setTimeout(()=>no(Error("انتهت المهلة")),12000))]);if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
 const opt=u=>get(u).catch(()=>null);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const SEC={"1h":3600,"4h":14400,"1d":86400};
+const SEC={"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 // Coinbase: حتى 300 شمعة في الطلب، ولا يوفر 4 ساعات فنجمعها من شموع الساعة
-async function coinbase(sym,tf,count){const g=tf==="1d"?86400:3600,need=tf==="4h"?count*4:count,m=new Map();let end=Math.floor(Date.now()/1000/g)*g;
+async function coinbase(sym,tf,count){const g=tf==="4h"?3600:tf==="30m"?900:SEC[tf],need=count*SEC[tf]/g,m=new Map();let end=Math.floor(Date.now()/1000/g)*g;
 while(m.size<need){const url=`https://api.exchange.coinbase.com/products/${sym.replace("USDT","-USD")}/candles?granularity=${g}&start=${new Date((end-299*g)*1000).toISOString()}&end=${new Date(end*1000).toISOString()}`;
 let r;for(let a=0;;a++){try{r=await get(url);break}catch(e){if(a>=3)throw e;await sleep(1000*(a+1))}}
 if(!r.length)break;for(const [t,l,h,o,c,v] of r)m.set(t,{t:t*1000,o,h,l,c,v});end-=300*g;await sleep(150)}
-const k=[...m.values()].sort((x,y)=>x.t-y.t).filter(x=>x.t+g*1000<=Date.now());return tf==="4h"?group(k,SEC["4h"]*1000):k}
+const k=[...m.values()].sort((x,y)=>x.t-y.t).filter(x=>x.t+g*1000<=Date.now());return g!==SEC[tf]?group(k,SEC[tf]*1000):k}
 function group(k,ms){const out=[];for(const x of k){const t=Math.floor(x.t/ms)*ms,last=out[out.length-1];
 if(last&&last.t===t){last.h=Math.max(last.h,x.h);last.l=Math.min(last.l,x.l);last.c=x.c;last.v+=x.v}else out.push({...x,t})}
 if(out.length&&out[out.length-1].t+ms>Date.now())out.pop();return out}
@@ -115,7 +139,7 @@ if(fng&&fng.data){const x=+fng.data[0].value,v=x<25?10:x>75?-10:0;parts.push({na
 total=Math.max(-100,Math.min(100,total));
 const verdict=total>=30?["ميل صاعد","up"]:total<=-30?["ميل هابط","down"]:["محايد / انتظر",""];
 const p=d.c[i],range=d.atr[i]*Math.sqrt(6);
-$("out").innerHTML=`<div class="big ${verdict[1]}">${verdict[0]} (${total})</div>
+$("out").innerHTML=`<div>مؤشرات الإطار المختار: <b class="${verdict[1]}">${verdict[0]} (${total})</b></div>
 <div>آخر إغلاق: ${fmt(p)}</div>
 <div class="mute">المصدر: ${used} · آخر تحديث: ${new Date().toLocaleTimeString("en-GB")}</div>
 <div class="mute">نطاق تقديري تقريبي لست شموع قادمة: ${fmt(p-range)} – ${fmt(p+range)}</div>
@@ -126,33 +150,63 @@ ${missing.length?`<div class="mute">تعذر جلب: ${missing.join("، ")}</div
 <div class="card"><h2>اختبار على البيانات السابقة</h2>${row("عدد الإشارات",bt.n,0)}${row("صفقات رابحة بعد الرسوم",bt.win.toFixed(1)+"%",0)}${row("متوسط العائد للصفقة",bt.avg.toFixed(2)+"%",bt.avg)}${row("نسبة فترات الصعود للمقارنة",bt.baseUp.toFixed(1)+"%",0)}
 <div class="mute">يشمل المؤشرات الفنية فقط (دون التمويل والمعنويات). إن كان متوسط العائد صفراً أو سالباً فلا تعتمد على الإشارة.</div></div>`;
 draw($("cv"),d,res.fib);
-$("out").insertAdjacentHTML("beforeend",plan(p,d.atr[i],total,tf)+'<div id="more" class="card">جارٍ تحليل التاريخ والأوقات...</div>');
-try{await extra(sym)}catch(e){$("more").textContent="تعذر تحليل التاريخ: "+e.message}
+$("out").insertAdjacentHTML("afterbegin",'<div id="final" class="card">جارٍ جمع المؤشرات...</div>');
+$("out").insertAdjacentHTML("beforeend",'<div id="more" class="card">جارٍ تحليل التاريخ والأوقات...</div>');
+let x={};try{x=await extra(sym)}catch(e){$("more").textContent="تعذر تحليل التاريخ: "+e.message}
+await decide({sym,tf,p,a:d.atr[i],total,tech:res.total,bt},x);
 }catch(e){$("out").textContent="تعذر التحليل: "+e.message+". سيُعاد المحاولة تلقائياً."}
 btn.disabled=false}
 const pct=v=>(v>0?"+":"")+v.toFixed(1)+"%";
 const day=t=>new Date(t).toISOString().slice(0,10);
-function plan(p,a,total,tf){if(Math.abs(total)<30)return'<div class="card"><h2>خطة الدخول والخروج</h2>لا دخول الآن: الإشارة ضعيفة.</div>';
-const dir=Math.sign(total),dur={"1h":"6 ساعات","4h":"24 ساعة","1d":"6 أيام"}[tf];
-return`<div class="card"><h2>خطة الدخول والخروج (${dir>0?"شراء":"بيع / خروج من الشراء"})</h2>${row("دخول قرب",fmt(p),0)}${row("وقف الخسارة",fmt(p-dir*1.5*a),-1)}${row("الهدف",fmt(p+dir*3*a),1)}${row("خروج زمني بعد",dur,0)}<div class="mute">راجع قسم الأوقات قبل الدخول.</div></div>`}
-async function extra(sym){const days=await history(sym,"1d",5000).catch(()=>[]),hours=await history(sym,"1h",12000).catch(()=>[]);let html="";
+const HIGHER={"5m":"1h","15m":"1h","30m":"4h","1h":"4h","4h":"1d"},NAMES={"5m":"5 دقائق","15m":"15 دقيقة","30m":"30 دقيقة","1h":"ساعة","4h":"4 ساعات","1d":"يوم"};
+const DUR={"5m":"30 دقيقة","15m":"90 دقيقة","1h":"6 ساعات","4h":"24 ساعة","1d":"6 أيام"};
+const SHORT=["5m","15m","30m"];
+async function scalp(tf,sym){const e=evaluate(await history(sym,tf,6000)),good=e.list.filter(x=>x.ok),fire=good.filter(x=>x.now);
+const dir=fire.length&&fire.every(x=>x.now===fire[0].now)?fire[0].now:0,best=[...fire].sort((a,b)=>b.test.avg-a.test.avg)[0];
+const why=!good.length?"لا توجد استراتيجية أثبتت ربحيتها على هذه العملة وهذا الإطار":!fire.length?"لا توجد إشارة على آخر شمعة":"الاستراتيجيات متعارضة";
+const p=e.price,a=e.atr,mins=HOLD*SEC[tf]/60;
+$("final").innerHTML=`<h2>نوع الصفقة (${NAMES[tf]})</h2><div class="big ${dir>0?"up":dir<0?"down":""}">${dir>0?"شراء 🟢":dir<0?"بيع 🔴":"انتظار ⚪"}</div>
+${dir?`<div>من: ${best.name}</div><div>نجاح سابق في فترة التأكيد: ${best.test.win.toFixed(0)}% من ${best.test.n} صفقة</div>`+row("دخول قرب",fmt(p),0)+row("وقف الخسارة",fmt(p-dir*SL*a),-1)+row("الهدف",fmt(p+dir*TP*a),1)+row("خروج زمني بعد",mins+" دقيقة",0):`<div class="mute">${why}</div>`}
+<h2 style="margin-top:12px">اختبار الاستراتيجيات</h2>${e.list.map(x=>row(`${x.ok?"✅":"❌"} ${x.name}`,`نجاح ${x.test.win.toFixed(0)}% · عائد ${x.test.avg.toFixed(2)}% (${x.test.n})`,x.ok?1:0)).join("")}
+<div class="mute">النسبة والعائد من فترة التأكيد بعد رسوم 0.2%. ✅ تعني ربحاً في فترتي الاختيار والتأكيد، ولا تضمن المستقبل. البطاقات التالية للسياق فقط.</div>`}
+async function decide(ctx,x){if(SHORT.includes(ctx.tf))return scalp(ctx.tf,ctx.sym).catch(e=>{$("final").textContent="تعذر اختبار الاستراتيجيات: "+e.message});
+const {sym,tf,p,a,total,tech}=ctx,items=[["مؤشرات الإطار المختار (مع التمويل والمعنويات)",total]],blocks=[];
+const hi=HIGHER[tf];
+if(hi){try{const k=await history(sym,hi,1000),d=prepare(k),i=k.length-1,v=(d.e20[i]>d.e50[i]?10:-10)+(d.c[i]>d.e200[i]?10:-10);items.push([`ترند الإطار الأكبر (${NAMES[hi]})`,v]);
+if(v*total<0)blocks.push("الإشارة عكس ترند الإطار الأكبر")}catch(e){blocks.push("تعذر فحص الإطار الأكبر")}}
+// الأنماط والدورة أفقها أيام وشهور، فلا تدخل في الأطر القصيرة
+if(tf==="4h"||tf==="1d"){if(x.pattern!==undefined)items.push(["الترندات المشابهة",Math.sign(x.pattern)*10]);if(x.cycle!==undefined)items.push(["دورة التنصيف",Math.sign(x.cycle)*5])}
+const score=Math.max(-100,Math.min(100,items.reduce((s,y)=>s+y[1],0))),dir=score>=30?1:score<=-30?-1:0,fee=0.002;
+if(!dir)blocks.push("المؤشرات غير متفقة بما يكفي");
+if(dir&&dir*tech<0)blocks.push("المؤشرات الفنية تخالف المجموع");
+if((3*a/p-fee)/(1.5*a/p+fee)<1)blocks.push("الحركة المتوقعة صغيرة مقارنة بالرسوم");
+if(ctx.bt.n<20)blocks.push("إشارات سابقة قليلة للحكم");else if(ctx.bt.avg<=0)blocks.push("الإشارة خسرت في الاختبار السابق لهذا الإطار");
+if(tf==="1h"&&x.sessions){const now=x.sessions[Math.floor(new Date(Date.now()+4*36e5).getUTCHours()/4)];if(!now.ok)blocks.push("الوقت الحالي لم يثبت ربحيته")}
+const go=dir&&!blocks.length,kind=go?(dir>0?"شراء 🟢":"بيع 🔴"):"انتظار ⚪";
+$("final").innerHTML=`<h2>نوع الصفقة (${NAMES[tf]})</h2><div class="big ${go?(dir>0?"up":"down"):""}">${kind}</div><div>الدرجة المجمعة: ${score} · الميل: ${score>0?"صاعد":score<0?"هابط":"محايد"}</div>
+${go?row("دخول قرب",fmt(p),0)+row("وقف الخسارة",fmt(p-dir*1.5*a),-1)+row("الهدف",fmt(p+dir*3*a),1)+row("خروج زمني بعد",DUR[tf],0):blocks.map(t=>`<div class="mute">• ${t}</div>`).join("")}
+${items.map(y=>row(y[0],y[1],y[1])).join("")}<div class="mute">محسوب على آخر شمعة مغلقة. "بيع" يعني الخروج من الشراء أو بيعاً في العقود. ليست نصيحة مالية.</div>`}
+async function extra(sym){const days=await history(sym,"1d",5000).catch(()=>[]),hours=await history(sym,"1h",12000).catch(()=>[]);let html="";const info={};
 const c=days.map(x=>x.c);
 if(c.length>=200){const m=similar(c),t=similarTest(c);
+if(m.length>=3&&t.n>=20&&t.hit>Math.max(t.up,100-t.up))info.pattern=median(m.map(x=>x.ret));
 html+=`<div class="card"><h2>ترندات سابقة مشابهة لآخر 60 يوماً</h2>${m.map(x=>row(`انتهى ${day(days[x.j].t)} · تشابه ${(x.r*100).toFixed(0)}%`,"بعد 30 يوماً: "+pct(x.ret),x.ret)).join("")||"لا يوجد تشابه كافٍ."}
 ${m.length?row("الوسيط",pct(median(m.map(x=>x.ret))),median(m.map(x=>x.ret))):""}<div class="mute">دقة الطريقة سابقاً: ${t.n?`${t.hit.toFixed(0)}% من ${t.n} حالة، مقابل ${t.up.toFixed(0)}% كانت صاعدة أصلاً`:"البيانات لا تكفي"}.</div></div>`}
 else html+='<div class="card">مقارنة الأنماط تحتاج 200 شمعة يومية على الأقل.</div>';
 if(sym==="BTCUSDT"&&days.length){const y=cycle(days,Date.now());
+if(y.out.length>1&&(y.out.every(o=>o.ret>0)||y.out.every(o=>o.ret<0)))info.cycle=y.out[0].ret;
 html+=`<div class="card"><h2>دورة التنصيف</h2><div>مضى ${y.off} يوماً على تنصيف أبريل 2024.</div>${y.out.map(x=>row(`دورة ${x.year} (من ${day(x.date)})`,"بعد 90 يوماً: "+pct(x.ret),x.ret)).join("")}<div class="mute">عينة صغيرة جداً (${y.out.length})، فهي للسياق وليست للتنبؤ.</div></div>`}
-if(hours.length>=2000){const d=prepare(hours),B=sessions(hours,d),good=B.filter(x=>x.ok);
+if(hours.length>=2000){const d=prepare(hours),B=sessions(hours,d),good=B.filter(x=>x.ok);info.sessions=B;
 html+=`<div class="card"><h2>أوقات الدخول (توقيت الإمارات، إشارات إطار الساعة)</h2>${B.map(x=>row(`${x.from}:00 – ${x.to}:00 ${x.ok?"✅":""}`,`اختيار ${x.train.avg.toFixed(2)}% (${x.train.n}) · تأكيد ${x.test.avg.toFixed(2)}% (${x.test.n})`,x.ok?1:0)).join("")}
 <div>${good.length?"أوقات رابحة في الفترتين: "+good.map(x=>`${x.from}:00–${x.to}:00`).join("، "):"لا يوجد وقت أثبت ربحية في الفترتين: لا تعتمد على التوقيت."}</div>
 <div class="mute">متوسط العائد للصفقة بعد الرسوم (وعدد الصفقات)، بوقف وهدف وخروج بعد 6 ساعات. قد ينجح وقت بالصدفة.</div></div>`}
 if(hours.length<2000)html+='<div class="card">تحليل الأوقات يحتاج 2000 شمعة ساعة على الأقل.</div>';
-$("more").outerHTML=html}
+$("more").outerHTML=html;return info}
 $("go").onclick=run;
 const auto=()=>{if(!$("go").disabled)run()};
 $("sym").onchange=$("tf").onchange=auto;
-setInterval(auto,5*60*1000);
+let slot=0;
+setInterval(()=>{const n=Math.floor((Date.now()-5000)/(SEC[$("tf").value]*1000)),m=Math.floor(Date.now()/3e5);if(n+":"+m!==slot){slot=n+":"+m;auto()}},15000);
 run();
 </script>
 </body>
