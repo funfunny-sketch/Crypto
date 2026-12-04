@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إشارات BTC ETH SOL</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0c111c;color:#e8ecf4;margin:0 auto;padding:16px;max-width:560px}
+.card{background:#171f31;border-radius:16px;padding:16px;margin-top:14px;border:2px solid #252f47}
+.card.buy{border-color:#2fd08a}.card.sell{border-color:#ff5d6c}
+.verdict{font-size:34px;font-weight:800;text-align:center;margin:8px 0}
+.up{color:#2fd08a}.down{color:#ff5d6c}.mute{color:#94a0bb;font-size:13px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #252f47}
+.bar{height:12px;background:#252f47;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:currentColor}
+select,input{font:inherit;background:#222c44;color:inherit;border:1px solid #38415a;border-radius:8px;padding:8px}
+input{width:70px}h1{font-size:20px}h2{font-size:18px;margin:0}
+</style></head><body>
+<h1>إشارات BTC · ETH · SOL</h1>
+<label>الإطار <select id="tf"><option value="15m">15 دقيقة</option><option value="5m">5 دقائق</option></select></label>
+<label>الرسوم % <input id="fee" type="number" step="0.01" min="0" value="0.2"></label>
+<div id="status" class="mute">جارٍ التحميل...</div>
+<div id="BTC" class="card">BTC ...</div><div id="ETH" class="card">ETH ...</div><div id="SOL" class="card">SOL ...</div>
+<div class="card"><h2>الأداء المباشر</h2><div id="log" class="mute">لا توجد نتائج بعد.</div></div>
+<p class="mute">أداة تجريبية وليست نصيحة مالية. التداول على الأطر القصيرة عالي المخاطر.</p>
+<script id="core">
+const SL=1.5,TP=2,HOLD=16;
+function ema(a,n){const k=2/(n+1);let e=a[0];return a.map((v,i)=>e=i?v*k+e*(1-k):v)}
+function wilder(a,n){let e=a[0];return a.map((v,i)=>e=i?e+(v-e)/Math.min(i+1,n):v)}
+const clip=x=>Math.max(-1,Math.min(1,x));
+const NAMES=["EMA 9/21","EMA 50/200","VWAP","Supertrend","MACD","RSI","ADX/DMI","بولينجر","ضغط الحجم","اختراق 20 شمعة"];
+// كل قيمة عند i تعتمد على البيانات حتى i فقط
+function features(k){const c=k.map(x=>x.c),e9=ema(c,9),e21=ema(c,21),e50=ema(c,50),e200=ema(c,200);
+const tr=k.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-k[i-1].c),Math.abs(x.l-k[i-1].c)):x.h-x.l),atr=wilder(tr,14),atr10=wilder(tr,10);
+const e26=ema(c,26),macd=ema(c,12).map((v,i)=>v-e26[i]);
+const sig=ema(macd,9);
+const gain=wilder(c.map((v,i)=>i?Math.max(v-c[i-1],0):0),14),loss=wilder(c.map((v,i)=>i?Math.max(c[i-1]-v,0):0),14);
+const pdm=wilder(k.map((x,i)=>{if(!i)return 0;const u=x.h-k[i-1].h,d=k[i-1].l-x.l;return u>d&&u>0?u:0}),14),mdm=wilder(k.map((x,i)=>{if(!i)return 0;const u=x.h-k[i-1].h,d=k[i-1].l-x.l;return d>u&&d>0?d:0}),14);
+const dx=pdm.map((p,i)=>p+mdm[i]?100*Math.abs(p-mdm[i])/(p+mdm[i]):0),adx=wilder(dx,14);
+let day=-1,pv=0,vv=0,st=1,up=0,dn=0;const X=[];
+for(let i=0;i<k.length;i++){const x=k[i],a=atr[i]||1e-9,t=Math.floor(x.t/864e5);if(t!==day){day=t;pv=0;vv=0}pv+=(x.h+x.l+x.c)/3*x.v;vv+=x.v;const vw=vv?pv/vv:x.c;
+const mid=(x.h+x.l)/2,bu=mid+3*atr10[i],bl=mid-3*atr10[i];
+if(i){const pu=up,pd=dn;up=bu<pu||c[i-1]>pu?bu:pu;dn=bl>pd||c[i-1]<pd?bl:pd;st=x.c>pu?1:x.c<pd?-1:st}else{up=bu;dn=bl}
+let m=0,sd=0,av=0,hi=-Infinity,lo=Infinity,n=0;for(let j=Math.max(0,i-19);j<=i;j++){m+=c[j];n++}m/=n;for(let j=Math.max(0,i-19);j<=i;j++)sd+=(c[j]-m)**2;sd=Math.sqrt(sd/n)||1e-9;
+for(let j=Math.max(0,i-20);j<i;j++){av+=k[j].v;hi=Math.max(hi,k[j].h);lo=Math.min(lo,k[j].l)}av=av/Math.min(i,20)||x.v||1;
+const rs=gain[i]+loss[i]?100*gain[i]/(gain[i]+loss[i]):50;
+X.push([clip((e9[i]-e21[i])/a),clip((e50[i]-e200[i])/a/3),clip((x.c-vw)/a/3),st,clip((macd[i]-sig[i])/a*3),clip((rs-50)/25),
+clip((pdm[i]>mdm[i]?1:-1)*adx[i]/40),clip((x.c-m)/(2*sd)),clip((x.v/av)*(x.c-x.o)/(x.h-x.l||1)/2),x.c>hi?1:x.c<lo?-1:0])}
+return{X,atr}}
+// نتيجة صفقة: وقف وهدف ومدة. إن لُمس الاثنان في شمعة واحدة نفترض الوقف
+function trade(k,atr,i,dir,fee){const e=k[i].c,stop=e-dir*SL*atr[i],tp=e+dir*TP*atr[i];let x=k[i+HOLD].c;
+for(let j=i+1;j<=i+HOLD;j++){const b=k[j];if(dir>0?b.l<=stop:b.h>=stop){x=dir>0?Math.min(stop,b.o):Math.max(stop,b.o);break}if(dir>0?b.h>=tp:b.l<=tp){x=tp;break}}
+return dir*(x/e-1)-fee}
+// الهدف التعليمي: أي الاتجاهين ربح أكثر
+const label=(k,atr,i)=>trade(k,atr,i,1,0)>trade(k,atr,i,-1,0)?1:0;
+const prob=(w,x)=>{let z=w[x.length];for(let j=0;j<x.length;j++)z+=w[j]*x[j];return 1/(1+Math.exp(-z))};
+function train(S,epochs=25){const w=Array(NAMES.length+1).fill(0);for(let e=0;e<epochs;e++){const rate=0.03/(1+e/5);for(const s of S){const err=s.y-prob(w,s.x);for(let j=0;j<w.length;j++)w[j]+=rate*(err*(j<s.x.length?s.x[j]:1)-0.002*w[j])}}return w}
+function simulate(k,atr,X,w,thr,from,to,fee){let n=0,win=0,sum=0,free=0;for(let i=from;i<to&&i+HOLD<k.length;i++){if(i<free)continue;const p=prob(w,X[i]);if(Math.abs(p-.5)<thr)continue;const r=trade(k,atr,i,p>.5?1:-1,fee);n++;sum+=r;if(r>0)win++;free=i+HOLD}
+return{n,win:n?win/n*100:0,avg:n?sum/n*100:0}}
+// تعلم على 60%، اختيار العتبة على 20%، وفحص على آخر 20% لم تُستخدم
+function analyze(k,fee,live=[]){const {X,atr}=features(k),N=k.length,a=Math.floor(N*.6),b=Math.floor(N*.8),S=[];
+for(let i=200;i<a-HOLD;i++)S.push({x:X[i],y:label(k,atr,i)});
+const usable=live.filter(s=>s.t<k[b].t);for(const s of usable)S.push(s,s,s);
+const w=train(S);const conf=[];for(let i=a;i<b-HOLD;i++)conf.push(Math.abs(prob(w,X[i])-.5));conf.sort((x,y)=>x-y);
+let best=null;for(const q of [.7,.8,.9,.95]){const thr=conf[Math.floor(q*(conf.length-1))],v=simulate(k,atr,X,w,thr,a,b-HOLD,fee);if(v.n>=15&&(!best||v.avg>best.val.avg))best={thr,val:v}}
+if(!best){const thr=conf[Math.floor(.8*(conf.length-1))];best={thr,val:simulate(k,atr,X,w,thr,a,b-HOLD,fee)}}
+const test=simulate(k,atr,X,w,best.thr,b,N,fee),i=N-1,p=prob(w,X[i]),c=Math.abs(p-.5);
+let lo=0;while(lo<conf.length&&conf[lo]<c)lo++;
+const dir=p>.5?1:-1,signal=c>=best.thr,reliable=best.val.n>=15&&best.val.avg>0&&test.n>=15&&test.avg>0;
+return{dir,signal,reliable,strength:Math.round(lo/conf.length*100),test,val:best.val,price:k[i].c,atr:atr[i],t:k[i].t,x:X[i],w}}
+</script>
+<script>
+const $=id=>document.getElementById(id),COINS=["BTC","ETH","SOL"],SEC={"5m":300,"15m":900},COUNT=6000;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function get(u){const r=await Promise.race([fetch(u),new Promise((_,no)=>setTimeout(()=>no(Error("انتهت المهلة")),12000))]);if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
+async function coinbase(coin,g,need){const m=new Map();let end=Math.floor(Date.now()/1000/g)*g;
+while(m.size<need){const url=`https://api.exchange.coinbase.com/products/${coin}-USD/candles?granularity=${g}&start=${new Date((end-299*g)*1000).toISOString()}&end=${new Date(end*1000).toISOString()}`;
+let r;for(let a=0;;a++){try{r=await get(url);break}catch(e){if(a>=2)throw e;await sleep(1000*(a+1))}}
+if(!r.length)break;for(const [t,l,h,o,c,v] of r)m.set(t*1000,{t:t*1000,o,h,l,c,v});end-=300*g;await sleep(150)}return m}
+async function gate(coin,g,need,tf){const m=new Map();let to=Math.floor(Date.now()/1000);
+while(m.size<need){let r;try{r=await get(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${coin}_USDT&interval=${tf}&limit=999&to=${to}`)}catch(e){if(m.size)break;throw e}
+const before=m.size;for(const x of r)m.set(x[0]*1000,{t:x[0]*1000,o:+x[5],h:+x[3],l:+x[4],c:+x[2],v:+x[6]});if(m.size===before)break;to=Math.min(...m.keys())/1000-g;await sleep(150)}return m}
+const SOURCES={Coinbase:coinbase,Gate:gate},cache={};
+async function candles(coin,tf){const g=SEC[tf],key=coin+tf,old=cache[key];let names=Object.keys(SOURCES),err=[];
+const closed=m=>[...m.values()].sort((a,b)=>a.t-b.t).filter(x=>x.t+g*1000<=Date.now()).slice(-COUNT);
+const fresh=k=>k.length&&Date.now()-k[k.length-1].t<=3*g*1000;
+if(old){const need=Math.ceil((Date.now()-old.k[old.k.length-1].t)/g/1000)+3;if(need<200)try{const m=new Map(old.k.map(x=>[x.t,x]));[...(await SOURCES[old.src](coin,g,need,tf)).values()].sort((a,b)=>a.t-b.t).slice(1).forEach(x=>m.set(x.t,x));const k=closed(m);if(fresh(k)){old.k=k;return old}}catch(e){}}
+for(const src of names){try{const k=closed(await SOURCES[src](coin,g,COUNT,tf));if(k.length<2000||!fresh(k))throw Error("بيانات ناقصة أو قديمة");return cache[key]={k,src}}catch(e){err.push(src+": "+e.message)}}
+throw Error(err.join(" | "))}
+const store={get(n){try{return JSON.parse(localStorage.getItem(n))||[]}catch(e){return[]}},set(n,v){try{localStorage.setItem(n,JSON.stringify(v))}catch(e){}}};
+let LOG=store.get("v2log");
+const row=(a,b,v=0)=>`<div class="row"><span>${a}</span><span class="${v>0?"up":v<0?"down":""}">${b}</span></div>`;
+const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:2});
+const clock=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+// إغلاق الصفقات المسجلة بالأسعار الفعلية
+function resolve(coin,tf,k){const g=SEC[tf]*1000;for(const s of LOG.filter(s=>s.coin===coin&&s.tf===tf&&s.res===undefined)){const i=k.findIndex(x=>x.t===s.t);
+if(i<0){if(k.length&&s.t<k[0].t)s.res=null;continue}
+for(let j=i+1;j<k.length&&j<=i+HOLD;j++){const b=k[j];let x;if(s.dir>0?b.l<=s.stop:b.h>=s.stop)x=s.dir>0?Math.min(s.stop,b.o):Math.max(s.stop,b.o);else if(s.dir>0?b.h>=s.tp:b.l<=s.tp)x=s.tp;else if(j===i+HOLD)x=b.c;
+if(x!==undefined){s.res=(s.dir*(x/s.entry-1)-s.fee)*100;break}}}}
+const recent=(coin,tf)=>LOG.filter(s=>s.coin===coin&&s.tf===tf&&typeof s.res==="number").slice(-20);
+function render(coin,tf,r,src){const hist=recent(coin,tf),paused=hist.length>=10&&hist.reduce((s,x)=>s+x.res,0)<=0;
+const go=r.signal&&r.reliable&&!paused&&Date.now()<r.t+2*SEC[tf]*1000,d=r.dir,p=r.price,a=r.atr,fee=+$("fee").value/100;
+const why=paused?"موقوفة: آخر النتائج المباشرة خاسرة":!r.reliable?"الاختبار على بيانات جديدة لم يحقق ربحاً بعد الرسوم":!r.signal?"الإشارة ضعيفة الآن":"انتهت صلاحية الإشارة";
+const el=$(coin);el.className="card "+(go?(d>0?"buy":"sell"):"");
+el.innerHTML=`<h2>${coin} <span class="mute">${fmt(p)} · ${src}</span></h2>
+<div class="verdict ${go?(d>0?"up":"down"):""}">${go?(d>0?"🟢 شراء":"🔴 بيع"):"⚪ لا تدخل"}</div>
+<div class="${d>0?"up":"down"}">قوة الإشارة: ${r.strength}% (الميل ${d>0?"شراء":"بيع"})<div class="bar"><i style="width:${r.strength}%"></i></div></div>
+${go?row("دخول قرب",fmt(p))+row("وقف الخسارة",fmt(p-d*SL*a),-1)+row("الهدف",fmt(p+d*TP*a),1)+row("ربح الهدف بعد الرسوم",((TP*a/p-fee)*100).toFixed(2)+"%",TP*a/p-fee)+row("صالحة حتى",clock(r.t+2*SEC[tf]*1000))+row("أقصى مدة",HOLD*SEC[tf]/60+" دقيقة"):`<div class="mute">${why}</div>`}
+${row("نجاح سابق (بيانات لم يتعلم منها)",r.test.n?r.test.win.toFixed(0)+"% من "+r.test.n:"لا صفقات")}${row("متوسط العائد للصفقة",r.test.avg.toFixed(2)+"%",r.test.avg)}
+<details><summary>المؤشرات ووزنها الحالي</summary>${NAMES.map((n,j)=>{const v=r.w[j]*r.x[j];return row(n,(v>0?"يدعم الشراء":v<0?"يدعم البيع":"محايد")+" · وزن "+r.w[j].toFixed(2),v)}).join("")}</details>`;
+// تُسجل كل إشارة، حتى المحجوبة، لمعرفة أدائها الحقيقي
+if(r.signal&&Date.now()<r.t+2*SEC[tf]*1000&&!LOG.some(s=>s.coin===coin&&s.tf===tf&&(s.t===r.t||s.res===undefined))){
+LOG.push({coin,tf,t:r.t,dir:d,entry:p,stop:p-d*SL*a,tp:p+d*TP*a,fee,shown:go,x:r.x});LOG=LOG.slice(-400);if(go&&navigator.vibrate)navigator.vibrate(300)}}
+function showLog(){const f=(name,list)=>{if(!list.length)return row(name,"لا نتائج بعد");const w=list.filter(s=>s.res>0).length,avg=list.reduce((s,x)=>s+x.res,0)/list.length;return row(name,`${(w/list.length*100).toFixed(0)}% من ${list.length} · ${avg.toFixed(2)}%`,avg)};
+const done=LOG.filter(s=>typeof s.res==="number");
+$("log").innerHTML=f("إشارات ظهرت لك",done.filter(s=>s.shown))+f("إشارات محجوبة (للتعلم)",done.filter(s=>!s.shown))+LOG.slice(-6).reverse().map(s=>row(`${s.coin} ${s.tf} ${s.dir>0?"شراء":"بيع"} ${clock(s.t)}${s.shown?"":" (محجوبة)"}`,typeof s.res==="number"?s.res.toFixed(2)+"%":s.res===null?"غير معروفة":"مفتوحة",s.res||0)).join("")}
+let busy=false,again=false,done="";
+async function run(){if(busy){again=true;return}busy=true;const tf=$("tf").value,fee=Math.max(0,+$("fee").value)/100;let ok=0;
+for(const coin of COINS){$("status").textContent=`تحليل ${coin}... (أول مرة تستغرق وقتاً)`;
+try{const {k,src}=await candles(coin,tf);resolve(coin,tf,k);
+const live=LOG.filter(s=>s.coin===coin&&s.tf===tf&&typeof s.res==="number"&&s.x).map(s=>({t:s.t,x:s.x,y:(s.res+s.fee*100>0)===(s.dir>0)?1:0}));
+render(coin,tf,analyze(k,fee,live),src);ok++}catch(e){$(coin).className="card";$(coin).textContent=coin+": تعذر التحليل. "+e.message}
+store.set("v2log",LOG);await sleep(0)}
+showLog();$("status").textContent=`آخر تحديث ${clock(Date.now())} · ${ok} من 3 · يتحدث تلقائياً`;busy=false;
+if(again){again=false;run()}}
+$("tf").onchange=$("fee").onchange=()=>{COINS.forEach(c=>{$(c).className="card";$(c).textContent=c+" ..."});run()};
+setInterval(()=>{const n=$("tf").value+Math.floor((Date.now()-5000)/(SEC[$("tf").value]*1000));if(n!==done){done=n;run()}},10000);
+// إبقاء الشاشة مضاءة إن سمح المتصفح
+const wake=()=>{if(navigator.wakeLock&&document.visibilityState==="visible")navigator.wakeLock.request("screen").catch(()=>{})};
+document.addEventListener("visibilitychange",wake);wake();
+done=$("tf").value+Math.floor((Date.now()-5000)/(SEC[$("tf").value]*1000));run();
+</script></body></html>
