@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>متتبع الترند اليومي</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0c111c;color:#e8ecf4;margin:0 auto;padding:16px;max-width:560px}
+.card{background:#171f31;border-radius:16px;padding:16px;margin-top:14px;border:2px solid #252f47}
+.card.buy{border-color:#2fd08a}.card.sell{border-color:#ff5d6c}
+.verdict{font-size:34px;font-weight:800;text-align:center;margin:8px 0}
+.up{color:#2fd08a}.down{color:#ff5d6c}.mute{color:#94a0bb;font-size:13px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #252f47}
+.bar{height:12px;background:#252f47;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:currentColor}
+select,input{font:inherit;background:#222c44;color:inherit;border:1px solid #38415a;border-radius:8px;padding:8px}
+input{width:70px}h1{font-size:20px}h2{font-size:18px;margin:0}
+</style></head><body>
+<h1>متتبع الترند اليومي</h1>
+<div class="mute">قاعدة ثابتة: متوسط 10 أيام فوق متوسط 40 يوماً = داخل السوق، وتحته = نقد. شراء فوري فقط، بلا رافعة.</div>
+<div id="status" class="mute">جارٍ التحميل...</div><div id="BTC" class="card">BTC ...</div><div id="ETH" class="card">ETH ...</div><div id="SOL" class="card">SOL ...</div>
+<p class="mute">أداة تعليمية وليست نصيحة مالية. قد تخسر جزءاً كبيراً من مالك حتى مع اتباع القاعدة.</p>
+<script id="core">
+const FAST=10,SLOW=40,FEE=0.002;
+const sma=(c,i,n)=>{let s=0;for(let j=i-n+1;j<=i;j++)s+=c[j];return s/n};
+const inside=(c,i)=>sma(c,i,FAST)>sma(c,i,SLOW);
+// القرار على إغلاق اليوم i-1 يُطبَّق على حركة اليوم i، والرسوم 0.2% تُقسم بين الدخول والخروج
+function test(c,from){let eq=1,hold=1,peak=1,hpeak=1,dd=0,hdd=0,pos=false,trades=0;
+for(let i=Math.max(from,SLOW);i<c.length;i++){const want=inside(c,i-1);if(want!==pos){eq*=1-FEE/2;if(want)trades++;pos=want}
+const r=c[i]/c[i-1];if(pos)eq*=r;hold*=r;peak=Math.max(peak,eq);hpeak=Math.max(hpeak,hold);dd=Math.min(dd,eq/peak-1);hdd=Math.min(hdd,hold/hpeak-1)}
+return{ret:(eq-1)*100,hold:(hold-1)*100,dd:dd*100,hdd:hdd*100,trades}}
+</script>
+<script>
+const $=id=>document.getElementById(id),SEC={"1d":86400},COUNT=4000;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function get(u){const r=await Promise.race([fetch(u),new Promise((_,no)=>setTimeout(()=>no(Error("انتهت المهلة")),12000))]);if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
+async function coinbase(coin,g,need){const m=new Map();let end=Math.floor(Date.now()/1000/g)*g;
+while(m.size<need){const url=`https://api.exchange.coinbase.com/products/${coin}-USD/candles?granularity=${g}&start=${new Date((end-299*g)*1000).toISOString()}&end=${new Date(end*1000).toISOString()}`;
+let r;for(let a=0;;a++){try{r=await get(url);break}catch(e){if(a>=2)throw e;await sleep(1000*(a+1))}}
+if(!r.length)break;for(const [t,l,h,o,c,v] of r)m.set(t*1000,{t:t*1000,o,h,l,c,v});end-=300*g;await sleep(150)}return m}
+async function gate(coin,g,need,tf){const m=new Map();let to=Math.floor(Date.now()/1000);
+while(m.size<need){let r;try{r=await get(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${coin}_USDT&interval=${tf}&limit=999&to=${to}`)}catch(e){if(m.size)break;throw e}
+const before=m.size;for(const x of r)m.set(x[0]*1000,{t:x[0]*1000,o:+x[5],h:+x[3],l:+x[4],c:+x[2],v:+x[6]});if(m.size===before)break;to=Math.min(...m.keys())/1000-g;await sleep(150)}return m}
+const SOURCES={Coinbase:coinbase,Gate:gate},cache={};
+async function candles(coin,tf){const g=SEC[tf],key=coin+tf,old=cache[key];let names=Object.keys(SOURCES),err=[];
+const closed=m=>[...m.values()].sort((a,b)=>a.t-b.t).filter(x=>x.t+g*1000<=Date.now()).slice(-COUNT);
+const fresh=k=>k.length&&Date.now()-k[k.length-1].t<=3*g*1000;
+if(old){const need=Math.ceil((Date.now()-old.k[old.k.length-1].t)/g/1000)+3;if(need<200)try{const m=new Map(old.k.map(x=>[x.t,x]));[...(await SOURCES[old.src](coin,g,need,tf)).values()].sort((a,b)=>a.t-b.t).slice(1).forEach(x=>m.set(x.t,x));const k=closed(m);if(fresh(k)){old.k=k;return old}}catch(e){}}
+for(const src of names){try{const k=closed(await SOURCES[src](coin,g,COUNT,tf));if(k.length<2000||!fresh(k))throw Error("بيانات ناقصة أو قديمة");return cache[key]={k,src}}catch(e){err.push(src+": "+e.message)}}
+throw Error(err.join(" | "))}
+const row=(a,b,v=0)=>`<div class="row"><span>${a}</span><span class="${v>0?"up":v<0?"down":""}">${b}</span></div>`;
+const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:2}),pc=v=>(v>0?"+":"")+v.toFixed(0)+"%",day=t=>new Date(t).toISOString().slice(0,10);
+const table=(title,r)=>`<h2 style="margin-top:12px;font-size:15px">${title}</h2>${row("عائد القاعدة",pc(r.ret),r.ret)}${row("عائد الشراء والاحتفاظ",pc(r.hold),r.hold)}${row("أسوأ هبوط للقاعدة",pc(r.dd),-1)}${row("أسوأ هبوط للاحتفاظ",pc(r.hdd),-1)}${row("عدد مرات الدخول",r.trades)}`;
+async function run(){let ok=0;for(const coin of ["BTC","ETH","SOL"]){const el=$(coin);try{const {k,src}=await candles(coin,"1d"),c=k.map(x=>x.c),n=c.length-1,now=inside(c,n);
+let i=n;while(i>SLOW&&inside(c,i-1)===now)i--;const recent=test(c,n-729),all=test(c,0);
+el.className="card "+(now?"buy":"sell");
+el.innerHTML=`<h2>${coin} <span class="mute">${fmt(c[n])} · ${src}</span></h2><div class="verdict ${now?"up":"down"}">${now?(i===n?"🟢 دخول جديد":"🟢 ابقَ داخل السوق"):(i===n?"🔴 اخرج الآن":"🔴 ابقَ خارج السوق")}</div>
+${row("بدأت هذه الحالة",day(k[i].t))}${row("متوسط 10 أيام",fmt(sma(c,n,FAST)))}${row("متوسط 40 يوماً",fmt(sma(c,n,SLOW)))}${row("آخر إغلاق يومي",day(k[n].t))}
+${table("آخر سنتين",recent)}${table("كل التاريخ المتاح (من "+day(k[0].t)+")",all)}`;ok++}
+catch(e){el.className="card";el.textContent=coin+": تعذر التحليل. "+e.message}}
+$("status").textContent=`حُدّث ${new Date().toLocaleString("en-GB")} · ${ok} من 3`}
+run();setInterval(run,36e5);
+</script></body></html>
