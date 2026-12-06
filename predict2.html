@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>متنبئ BTC ETH SOL 2</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0c111c;color:#e8ecf4;margin:0 auto;padding:16px;max-width:600px}
+.card{background:#171f31;border-radius:14px;padding:12px;margin-top:12px}
+details{border-top:1px solid #252f47;padding:8px 0}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #1f2940;font-size:14px}
+.up{color:#2fd08a}.down{color:#ff5d6c}.mute{color:#94a0bb;font-size:13px}.warn{color:#f5b93b}
+.tag{padding:2px 8px;border-radius:8px;background:#252f47;font-weight:700;white-space:nowrap}.tag.up{background:#12382b}.tag.down{background:#3d1a21}
+input{font:inherit;background:#222c44;color:inherit;border:1px solid #38415a;border-radius:8px;padding:6px;width:70px}
+h1{font-size:20px}h2{font-size:17px;margin:0 0 4px}
+</style></head><body>
+<h1>متنبئ BTC · ETH · SOL</h1>
+<label>رسوم ذهاباً وإياباً % <input id="fee" type="number" step="0.01" min="0" value="0.2"></label>
+<div id="status" class="mute">جارٍ التحميل...</div>
+<div id="upd" class="card">شريط التحديثات ...</div>
+<div id="sum" class="card">الملخص ...</div>
+<div id="BTC" class="card"></div><div id="ETH" class="card"></div><div id="SOL" class="card"></div>
+<p class="mute">أداة تجريبية وليست نصيحة مالية. التنبؤ قصير المدى ضعيف عادةً، وقد لا يجد النظام أي أفضلية. لا تتداول بمال لا تتحمل خسارته.</p>
+<script id="core">
+const WARM=200,GATEQ=0.7,GATEN=300;
+const clip=(x,a=-5,b=5)=>Math.max(a,Math.min(b,x));
+function ema(a,n){const k=2/(n+1);let e=a[0];return a.map((v,i)=>e=i?v*k+e*(1-k):v)}
+function wilder(a,n){let e=a[0];return a.map((v,i)=>e=i?e+(v-e)/Math.min(i+1,n):v)}
+// كل عمود عند i يعتمد على البيانات حتى i فقط
+function features(k,H){const N=k.length,c=k.map(x=>x.c),r=c.map((v,i)=>i?Math.log(v/c[i-1]):0);
+const tr=k.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-c[i-1]),Math.abs(x.l-c[i-1])):x.h-x.l),atr=wilder(tr,14);
+const e9=ema(c,9),e21=ema(c,21),e12=ema(c,12),e26=ema(c,26),macd=e12.map((v,i)=>v-e26[i]),sig=ema(macd,9);
+const gain=wilder(c.map((v,i)=>i?Math.max(v-c[i-1],0):0),14),loss=wilder(c.map((v,i)=>i?Math.max(c[i-1]-v,0):0),14);
+const vol=c.map((v,i)=>Math.max(atr[i]/v,1e-6)),F=[],y=new Float64Array(N).fill(NaN),Yn=new Float64Array(N),NF=13;
+for(let i=0;i<N;i++){const v=vol[i];if(i<60){F.push(Array(NF).fill(0));continue}
+let s5=0,s20=0,s60=0,m=0,q=0,av=0,a10=0,a40=0,a50=0;for(let j=i-4;j<=i;j++)s5+=r[j];for(let j=i-59;j<=i;j++)s60+=r[j];
+for(let j=i-19;j<=i;j++){s20+=r[j];m+=c[j];av+=k[j].v}m/=20;for(let j=i-19;j<=i;j++)q+=(c[j]-m)**2;q=Math.sqrt(q/20)||1e-9;av/=20;
+for(let j=i-9;j<=i;j++)a10+=c[j]/10;for(let j=i-39;j<=i;j++)a40+=c[j]/40;for(let j=i-49;j<=i;j++)a50+=c[j]/50;
+const rs=gain[i]+loss[i]?100*gain[i]/(gain[i]+loss[i]):50;
+F.push([r[i]/v,r[i-1]/v,r[i-2]/v,s5/v/2.24,s20/v/4.47,(e9[i]-e21[i])/atr[i],(rs-50)/25,(c[i]-m)/q,Math.log((k[i].v+1e-9)/(av+1e-9)),(macd[i]-sig[i])/atr[i],
+Math.log(c[i]/a50)/v/7,Math.log(a10/a40)/v/6,s60/v/7.75].map(x=>clip(Number.isFinite(x)?x:0)))}
+// الهدف: عائد H شمعة قادمة، مقسوماً على التذبذب المتوقع
+for(let i=0;i<N-H;i++){y[i]=Math.log(c[i+H]/c[i]);Yn[i]=clip(y[i]/(vol[i]*Math.sqrt(H)),-6,6)}
+return{F,y,Yn,vol,atr,r}}
+function solve(A,b){const n=b.length;A=A.map((r,i)=>[...r,b[i]]);
+for(let i=0;i<n;i++){let p=i;for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[p][i]))p=j;[A[i],A[p]]=[A[p],A[i]];const d=A[i][i]||1e-12;for(let j=i;j<=n;j++)A[i][j]/=d;
+for(let j=0;j<n;j++)if(j!==i){const f=A[j][i];if(f)for(let m=i;m<=n;m++)A[j][m]-=f*A[i][m]}}return A.map(r=>r[n])}
+function fit(F,Yn,idx,from,to,lam){const p=idx.length,A=Array.from({length:p},()=>Array(p).fill(0)),b=Array(p).fill(0);
+for(let j=from;j<to;j++){const x=idx.map(t=>F[j][t]);for(let a=0;a<p;a++){b[a]+=x[a]*Yn[j];for(let c=0;c<p;c++)A[a][c]+=x[a]*x[c]}}
+for(let a=0;a<p;a++)A[a][a]+=lam;return solve(A,b)}
+// توقع العائد التالي: إعادة تدريب كل R شمعة على آخر W شمعة معروفة فقط
+// التدريب فقط على أمثلة اكتملت نتائجها قبل لحظة التنبؤ: j < s-H
+function modelPreds(f,idx,lam,W,R,i0,N,H){const P=new Float64Array(N).fill(NaN);let w=null,bs=-1;
+for(let i=i0;i<N;i++){const s=i===N-1?i:i0+Math.floor((i-i0)/R)*R;if(s!==bs){w=fit(f.F,f.Yn,idx,s-W,s-H,lam);bs=s}
+let z=0;for(let a=0;a<idx.length;a++)z+=w[a]*f.F[i][idx[a]];P[i]=z*f.vol[i]*Math.sqrt(H)}return P}
+// الدخول فقط عندما يكون |التوقع| ضمن أقوى 20% من آخر 300 توقع
+function positions(P,i0,N){const pos=new Int8Array(N),e0=i0+GATEN,q=(a,b)=>{const t=[];for(let j=a;j<b;j++)t.push(Math.abs(P[j]));t.sort((x,y)=>x-y);return t[Math.floor(GATEQ*(t.length-1))]};let thr=Infinity;
+for(let i=e0;i<N;i++){if((i-e0)%10===0)thr=q(i-GATEN,i);pos[i]=Math.abs(P[i])>thr?Math.sign(P[i]):0}
+return{pos,thrNow:q(N-1-GATEN,N-1)}}
+function simulate(pos,y,from,to,fee,H){const T=[];let free=0;for(let i=from;i<to;i++){if(i<free||pos[i]===0)continue;T.push({i,net:pos[i]*y[i]-fee,hit:pos[i]*y[i]>0});free=i+H}return T}
+function stat(T,lo,hi){const a=T.filter(x=>x.i>=lo&&x.i<hi),n=a.length;if(!n)return{n:0,sum:0,t:0,ent:0,tb:0,hit:0};const m=a.reduce((s,x)=>s+x.net,0)/n,sd=Math.sqrt(a.reduce((s,x)=>s+(x.net-m)**2,0)/Math.max(n-1,1))||1e-9;
+return{n,sum:m*n*100,t:n>1?m/(sd/Math.sqrt(n)):0,ent:n,tb:n,hit:a.filter(x=>x.hit).length/n*100}}
+const ALL=[0,1,2,3,4,5,6,7,8,9,10,11,12];
+const MODELS=[{id:"mom",name:"زخم قصير",idx:[0,1,2,3],lam:100},{id:"mom20",name:"زخم 20 شمعة",idx:[4],lam:50},{id:"rev",name:"ارتداد (Z-score)",idx:[7],lam:50},
+{id:"rsi",name:"RSI",idx:[6],lam:50},{id:"ema",name:"تقاطع EMA",idx:[5],lam:50},{id:"macd",name:"MACD",idx:[9],lam:50},{id:"vol",name:"الحجم مع الشمعة",idx:[0,8],lam:50},{id:"trend",name:"ترند طويل (50 و10/40 و60)",idx:[10,11,12],lam:50},
+{id:"all",name:"كل المؤشرات (تنظيم قوي)",idx:ALL,lam:500},{id:"all2",name:"كل المؤشرات (تنظيم خفيف)",idx:ALL,lam:30}];
+// تقسيم الفترة: 60% اختيار ثم 40% تأكيد لا تُستخدم في الاختيار
+function analyze(k,fee,step,H){const N=k.length,W=Math.min(800,Math.floor((N-WARM)*0.3)),R=Math.max(20,Math.floor(W/20)),i0=WARM+W,e0=i0+GATEN,end=N-H;
+if(end-e0<200)throw Error("بيانات غير كافية");const f=features(k,H),mid=e0+Math.floor((end-e0)*0.6),Ps={},out=[];
+const ev=(id,name,P)=>{const {pos,thrNow}=positions(P,i0,N),pred=P[N-1],T=simulate(pos,f.y,e0,end,fee,H);let lo=0;for(let j=N-1-GATEN;j<N-1;j++)if(Math.abs(P[j])<Math.abs(pred))lo++;
+return{id,name,S:stat(T,e0,mid),C:stat(T,mid,end),pred,pos:Math.abs(pred)>thrNow?Math.sign(pred):0,strength:Math.round(lo/GATEN*100)}};
+for(const m of MODELS){Ps[m.id]=modelPreds(f,m.idx,m.lam,W,R,i0,N,H);out.push(ev(m.id,m.name,Ps[m.id]))}
+const mem=out.filter(m=>m.S.sum>0&&m.S.t>0);
+if(mem.length>=2){const P=new Float64Array(N).fill(NaN);for(let i=i0;i<N;i++)P[i]=mem.reduce((s,m)=>s+Ps[m.id][i],0)/mem.length;const m=ev("mix","مزيج النماذج الرابحة في الاختيار",P);m.members=mem.map(x=>x.id);out.push(m)}
+let v2=f.r[N-500]**2;for(let j=N-499;j<N;j++)v2=0.94*v2+0.06*f.r[j]**2;
+return{models:out,price:k[N-1].c,t:k[N-1].t,step,atr:f.atr[N-1],sd:Math.sqrt(v2),sdH:Math.sqrt(v2*H),H,N}}
+const confirmed=m=>m.S.sum>0&&m.C.sum>0&&m.C.t>=2&&m.C.ent>=10;
+// البطل والمتحدي: الأفضل في فترة الاختيار يتحدى البطل ولا يستبدله إلا إن لم يكن أسوأ في التأكيد. فشل النسخة الجديدة مباشراً يعيد النسخة السابقة
+function decide(st,A,live){const ev=[],by=Object.fromEntries(A.models.map(m=>[m.id,m])),now=A.t;st=st?{...st,hist:[...st.hist],ban:{...st.ban},log:[...st.log]}:{id:null,ver:0,hist:[],ban:{},log:[]};
+const add=t=>{ev.push(t);st.log.push({t:now,msg:t});st.log=st.log.slice(-8)};
+const best=A.models.filter(m=>m.S.ent>=10&&Number.isFinite(m.S.t)&&!(st.ban[m.id]>now)).sort((a,b)=>b.S.t-a.S.t)[0];
+if(!st.id||!by[st.id]){if(best){st.id=best.id;st.ver++;st.since=now;add(`بدء النسخة ${st.ver}: ${best.name}`)}return{st,ev}}
+const cur=by[st.id];
+if(live&&live.n>=20&&live.sum<=0&&st.hist.length){const prev=st.hist.pop();if(by[prev.id]){st.ban[st.id]=now+40*A.step;add(`تراجع: ${cur.name} خسر في التجربة المباشرة، عودة إلى ${by[prev.id].name}`);st.id=prev.id;st.ver++;st.since=now;return{st,ev}}}
+if(best&&best.id!==cur.id){if(best.S.t>cur.S.t+0.5&&best.C.sum>=cur.C.sum){st.hist.push({id:cur.id,ver:st.ver,at:now});add(`ترقية: ${best.name} بدل ${cur.name}`);st.id=best.id;st.ver++;st.since=now}}
+return{st,ev}}
+function aggregate(k,g,f){if(f===1)return k;const ms=g*f*1000,out=[];let cur=null,n=0;
+for(const x of k){const t=Math.floor(x.t/ms)*ms;if(!cur||cur.t!==t){if(cur&&n===f)out.push(cur);cur={t,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v};n=1}else{cur.h=Math.max(cur.h,x.h);cur.l=Math.min(cur.l,x.l);cur.c=x.c;cur.v+=x.v;n++}}
+if(cur&&n===f)out.push(cur);return out}
+// إغلاق التوقعات المسجلة بالنتيجة الفعلية
+function resolveLog(LOG,coin,tf,k){const pos=new Map(k.map((x,i)=>[x.t,i]));for(const e of LOG){if(e.coin!==coin||e.tf!==tf||e.res!==undefined)continue;const j=pos.get(e.t);
+if(j===undefined){if(k.length&&e.t<k[0].t)e.res=null;continue}const h=e.h||1;if(j+h>=k.length)continue;const y=Math.log(k[j+h].c/k[j].c);e.res={y,net:e.pos?e.pos*y-e.fee:0,hit:e.pos?(e.pos*y>0?1:0):null}}}
+function liveStats(LOG,coin,tf,ver){const a=LOG.filter(e=>e.coin===coin&&e.tf===tf&&e.ver===ver&&e.res&&e.pos),n=a.length;return{n,sum:a.reduce((s,e)=>s+e.res.net,0)*100,hit:n?a.filter(e=>e.res.hit).length/n*100:0}}
+</script>
+<script>
+const $=id=>document.getElementById(id),COINS=["BTC","ETH","SOL"],LABEL={900:"15m",3600:"1h",86400:"1d"},COUNT={900:8000,3600:12000,86400:4000};
+const TFS=[["15m",900,1,"15 دقيقة",16,"4 ساعات"],["30m",900,2,"30 دقيقة",16,"8 ساعات"],["1h",3600,1,"ساعة",24,"24 ساعة"],["4h",3600,4,"4 ساعات",18,"3 أيام"],["1d",86400,1,"يوم",10,"10 أيام"]],HN=Object.fromEntries(TFS.map(t=>[t[0],t]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function get(u){const r=await Promise.race([fetch(u),new Promise((_,no)=>setTimeout(()=>no(Error("انتهت المهلة")),12000))]);if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
+async function coinbase(coin,g,need){const m=new Map();let end=Math.floor(Date.now()/1000/g)*g;
+while(m.size<need){const url=`https://api.exchange.coinbase.com/products/${coin}-USD/candles?granularity=${g}&start=${new Date((end-299*g)*1000).toISOString()}&end=${new Date(end*1000).toISOString()}`;
+let r;for(let a=0;;a++){try{r=await get(url);break}catch(e){if(a>=2)throw e;await sleep(1000*(a+1))}}
+if(!r.length)break;for(const [t,l,h,o,c,v] of r)m.set(t*1000,{t:t*1000,o,h,l,c,v});end-=300*g;await sleep(150)}return m}
+async function gate(coin,g,need){const m=new Map();let to=Math.floor(Date.now()/1000);
+while(m.size<need){let r;try{r=await get(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${coin}_USDT&interval=${LABEL[g]}&limit=999&to=${to}`)}catch(e){if(m.size)break;throw e}
+const before=m.size;for(const x of r)m.set(x[0]*1000,{t:x[0]*1000,o:+x[5],h:+x[3],l:+x[4],c:+x[2],v:+x[6]});if(m.size===before)break;to=Math.min(...m.keys())/1000-g;await sleep(150)}return m}
+const SOURCES={Coinbase:coinbase,Gate:gate},BASE={};
+async function base(coin,g){const key=coin+g,old=BASE[key],need0=COUNT[g];
+const closed=m=>[...m.values()].sort((a,b)=>a.t-b.t).filter(x=>x.t+g*1000<=Date.now()).slice(-need0),fresh=k=>k.length&&Date.now()-k[k.length-1].t<=3*g*1000;
+if(old){const need=Math.ceil((Date.now()-old.k[old.k.length-1].t)/g/1000)+3;if(need<250)try{const m=new Map(old.k.map(x=>[x.t,x]));[...(await SOURCES[old.src](coin,g,need)).values()].sort((a,b)=>a.t-b.t).slice(1).forEach(x=>m.set(x.t,x));const k=closed(m);if(fresh(k)){old.k=k;return old}}catch(e){}}
+const err=[];for(const src of Object.keys(SOURCES)){try{const k=closed(await SOURCES[src](coin,g,need0));if(k.length<need0*0.8||!fresh(k))throw Error("بيانات ناقصة أو قديمة");return BASE[key]={k,src}}catch(e){err.push(src+": "+e.message)}}
+throw Error(err.join(" | "))}
+const store={get(n,d){try{return JSON.parse(localStorage.getItem(n))||d}catch(e){return d}},set(n,v){try{localStorage.setItem(n,JSON.stringify(v))}catch(e){}}};
+let LOG=store.get("v5log",[]),CH=store.get("v5champ",{}),UPD=store.get("v5upd",{total:0,items:[]}),SESSION=0,RES={},LAST={},OPEN=new Set(),busy=false,again=false,sig="";
+const fee=()=>Math.max(0,+$("fee").value)/100;
+const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:v<10?4:2}),pc=(v,d=2)=>(v>0?"+":"")+v.toFixed(d)+"%";
+const row=(a,b,v=0)=>`<div class="row"><span>${a}</span><span class="${v>0?"up":v<0?"down":""}">${b}</span></div>`;
+const clock=t=>new Date(t).toLocaleString("en-GB",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
+function process(coin,tf,k,step){const key=coin+tf,H=HN[tf][4];if(LAST[key]===k[k.length-1].t&&RES[key]&&RES[key].fee===fee())return null;
+const before=LOG.filter(e=>e.res).length;resolveLog(LOG,coin,tf,k);const resolved=LOG.filter(e=>e.res).length-before;
+const A=analyze(k,fee(),step,H),live0=CH[key]?liveStats(LOG,coin,tf,CH[key].ver):null,d=decide(CH[key],A,live0);CH[key]=d.st;
+const m=A.models.find(x=>x.id===d.st.id),live=liveStats(LOG,coin,tf,d.st.ver);
+if(m&&!LOG.some(e=>e.coin===coin&&e.tf===tf&&e.t===A.t)){const open=LOG.some(e=>e.coin===coin&&e.tf===tf&&e.pos&&e.res===undefined);LOG.push({coin,tf,t:A.t,h:H,ver:d.st.ver,id:m.id,pred:m.pred,pos:confirmed(m)&&!open?m.pos:0,fee:fee(),price:A.price})}
+LOG=LOG.slice(-1500);LAST[key]=A.t;RES[key]={A,m,live,st:d.st,fee:fee()};store.set("v5log",LOG);store.set("v5champ",CH);return{resolved,ev:d.ev.map(x=>`${coin} ${tf}: ${x}`)}}
+function rowHTML(coin,tf,name,R){const id=coin+tf,open=OPEN.has(id)?" open":"";if(!R)return`<details id="${id}"${open}><summary><b>${name}</b><span class="mute">جارٍ التحليل...</span></summary></details>`;
+const {A,m,live,st}=R,hn=HN[tf][5],conf=confirmed(m),blocked=live.n>=10&&live.sum<=0,age=Date.now()-(A.t+A.step),fresh=age<=0.2*A.step,go=conf&&!blocked&&m.pos!==0&&fresh,d=m.pos,exp=A.price*Math.exp(m.pred),mv=(Math.exp(m.pred)-1)*100;
+const verdict=go?`<span class="tag ${d>0?"up":"down"}">${d>0?"🟢 شراء":"🔴 بيع"}</span>`:`<span class="tag">⚪ لا تدخل</span>`;
+const why=!conf?"لا أفضلية مؤكدة لهذا الإطار":blocked?"موقوف: نتائجه المباشرة خاسرة":m.pos===0?"التوقع ضعيف الآن":"انتهت صلاحية الإشارة";
+const models=[...A.models].sort((a,b)=>b.C.sum-a.C.sum).map(x=>row(`${x.id===m.id?"👑 ":""}${x.name}`,`اختيار ${pc(x.S.sum,1)} (${x.S.n}) · تأكيد ${pc(x.C.sum,1)} (${x.C.n}) t ${x.C.t.toFixed(1)} ${confirmed(x)?"✅":x.S.sum<=0&&x.C.sum<=0?"مُقصى":""}`,confirmed(x)?1:0)).join("");
+const exit=A.t+A.step+A.H*A.step;
+return`<details id="${id}"${open}><summary><b>${name}</b><span>بعد ${hn}: ${fmt(exp)} <span class="${mv>0?"up":"down"}">(${pc(mv,2)})</span></span>${verdict}</summary>
+${row("السعر الآن",fmt(A.price))}${row("المتوقع بعد "+hn,fmt(exp)+" ("+pc(mv,2)+")")}${row("المدى المعتاد بعد "+hn+" (68%)",fmt(A.price*Math.exp(-A.sdH))+" – "+fmt(A.price*Math.exp(A.sdH)))}${row("تذبذب متوقع للشمعة الواحدة",(A.sd*100).toFixed(2)+"%")}
+<div class="${conf?"up":"warn"}">${conf?"✅ أفضلية مؤكدة في فترة اختبار منفصلة":"⚠️ لا أفضلية مؤكدة: التوقع أعلاه ضمن الضجيج ولا يصلح للدخول"}</div>
+${go?row("قوة الإشارة (مقارنة بآخر 300 قراءة)",m.strength+"%")+row("دخول قرب",fmt(A.price))+row("وقف الحماية (لم يُختبر)",fmt(A.price*Math.exp(-d*1.5*A.sdH)),-1)+row("الخروج المختبر","بعد "+hn+" ("+clock(exit)+")")+row("صالحة حتى",clock(A.t+A.step+0.2*A.step)):`<div class="mute">${why}</div>`}
+${row("النموذج الحالي",`${m.name} · نسخة ${st.ver}`)}${row("نسبة إصابة الاتجاه (التأكيد)",m.C.tb?m.C.hit.toFixed(0)+"% من "+m.C.tb+" صفقة":"لا صفقات")}
+${row("التجربة المباشرة لهذه النسخة",live.n?`${live.hit.toFixed(0)}% من ${live.n} · ${pc(live.sum,2)}`:"لا نتائج بعد",live.sum)}
+<details><summary class="mute">كل النماذج (بين الأقواس: عدد الصفقات)</summary>${models}<div class="mute">اختيار: أول 60% من الفترة. تأكيد: آخر 40% لم تُستخدم في الاختيار. t≥2 و10 صفقات على الأقل للتأكيد. الصفقات غير متداخلة ومدتها ${hn}.</div></details>
+${st.log.length?`<div class="mute">آخر القرارات:</div>${st.log.slice().reverse().map(x=>`<div class="mute">${clock(x.t)} · ${x.msg}</div>`).join("")}`:""}</details>`}
+function renderUpd(){const nxt=Math.ceil((Date.now()-5000)/9e5)*9e5+5000;
+$("upd").innerHTML=`<details${OPEN.has("upd")?" open":""} id="upd2"><summary><b>🔄 تحديثات تلقائية: ${SESSION} في هذه الجلسة · ${UPD.total} إجمالاً</b><span class="mute">التالي ${clock(nxt)}</span></summary>
+${UPD.items.length?UPD.items.slice(0,12).map(x=>`<div class="mute">#${x.n} · ${clock(x.t)} · ${x.msg}</div>`).join(""):'<div class="mute">لا تحديثات بعد.</div>'}
+<div class="mute">يُحدَّث التحليل عند إغلاق كل شمعة جديدة (كل 15 دقيقة تقريباً) ما دامت الصفحة مفتوحة. التحديث يعيد تدريب النماذج ويقارنها ويقرر إبقاء النموذج أو ترقيته أو التراجع عنه.</div></details>`}
+function renderAll(){renderUpd();let acts=[];
+for(const coin of COINS){$(coin).innerHTML=`<h2>${coin}</h2>`+TFS.map(([tf,,,name])=>{const R=RES[coin+tf];if(R){const {A,m,live}=R,go=confirmed(m)&&!(live.n>=10&&live.sum<=0)&&m.pos!==0&&Date.now()-(A.t+A.step)<=0.2*A.step;if(go)acts.push(`${coin} ${name}: ${m.pos>0?"🟢 شراء":"🔴 بيع"}`)}return rowHTML(coin,tf,name,R)}).join("")}
+$("sum").innerHTML=`<h2>الإشارات الفعالة الآن</h2>`+(acts.length?acts.map(a=>`<div>${a}</div>`).join(""):'<div class="mute">لا توجد إشارة. هذه هي النتيجة المعتادة، فالنظام لا يدخل إلا بأفضلية مؤكدة.</div>')}
+async function cycle(){if(busy){again=true;return}busy=true;let ok=0;const changed={},events=[],srcs=new Set();let resolved=0;
+for(const coin of COINS){try{for(const g of [900,3600,86400]){$("status").textContent=`جلب بيانات ${coin} (${LABEL[g]})... أول مرة تستغرق دقائق`;const b=await base(coin,g);srcs.add(b.src);
+for(const [tf,bg,f] of TFS)if(bg===g){const k=aggregate(b.k,g,f);$("status").textContent=`تحليل ${coin} ${tf}...`;await sleep(0);const r=process(coin,tf,k,g*f*1000);if(r){(changed[coin]=changed[coin]||[]).push(tf);events.push(...r.ev);resolved+=r.resolved}renderAll()}}ok++}
+catch(e){$(coin).innerHTML=`<h2>${coin}</h2><div class="mute">تعذر: ${e.message}</div>`}}
+if(Object.keys(changed).length){UPD.total++;SESSION++;const parts=Object.entries(changed).map(([c,a])=>`${c} (${a.join(" ")})`).join("، ");
+UPD.items.unshift({n:UPD.total,t:Date.now(),msg:`شموع جديدة وإعادة تدريب: ${parts}`+(resolved?` · نتائج مباشرة أُغلقت: ${resolved}`:"")+(events.length?` · قرارات: ${events.join("؛ ")}`:" · لا تغيير في النماذج")+` · المصدر: ${[...srcs].join("/")}`});
+UPD.items=UPD.items.slice(0,30);store.set("v5upd",UPD)}
+$("status").textContent=`آخر تحديث ${clock(Date.now())} · ${ok} من 3 · يتحدث تلقائياً والصفحة مفتوحة`;renderAll();busy=false;if(again){again=false;cycle()}}
+document.addEventListener("toggle",e=>{const d=e.target;if(d.id){const id=d.id==="upd2"?"upd":d.id;d.open?OPEN.add(id):OPEN.delete(id)}},true);
+$("fee").onchange=()=>{LAST={};cycle()};
+setInterval(()=>{const s=Math.floor((Date.now()-5000)/9e5);if(String(s)!==sig){sig=String(s);cycle()}},10000);
+setInterval(()=>{if(!busy)renderAll()},60000);
+const wake=()=>{if(navigator.wakeLock&&document.visibilityState==="visible")navigator.wakeLock.request("screen").catch(()=>{})};document.addEventListener("visibilitychange",wake);wake();
+sig=String(Math.floor((Date.now()-5000)/9e5));cycle();
+</script></body></html>
